@@ -1,0 +1,124 @@
+# EsteefCap — Design
+
+**EsteefCap** by Esteef.Ai is a retroactive game clipper for Windows. It records the game window all the time into a rolling buffer. When you press a hotkey, it saves the footage that came *before* the press.
+
+Most clippers save one fixed length (always the last 30 s, for example). EsteefCap lets you choose the length when you press the key:
+
+- **Fixed-length hotkeys.** Example: F9 = 15 s, F10 = 60 s, F11 = 5 min. You can define as many as you want.
+- **The tap hotkey.** Each tap adds one increment. With a 15 s increment, one tap = 15 s, two taps = 30 s, three taps = 45 s, up to the buffer length.
+- **The extend hotkey.** Pressing it shortly after a save makes that clip longer *backwards*. The clip's end point stays the same.
+
+Feedback is **sound only**. There is no overlay, because some anticheat systems flag overlays.
+
+## Decisions (agreed 2026-11-18)
+
+| Question | Decision |
+|---|---|
+| Where does a tap clip end? | At the **first** tap. Tapping takes time, and that time is never lost |
+| GPU | **NVIDIA (NVENC) first.** AMD (AMF) comes later. The encoder sits behind one setting, so adding AMD is a small change |
+| Separate audio tracks and the "extend last clip" key | **In the first version** |
+| What gets captured | The **game window**, not the whole monitor |
+| Overlay | **None.** Confirmation comes from sounds and an optional spoken length |
+| Name | EsteefCap |
+
+## How it works
+
+```
+ game window ──► gfxcapture (Windows Graphics Capture, nothing injected)
+                       │
+ game audio  ─┐        ▼
+ Discord     ─┼──► ffmpeg ──► NVENC ──► 1 s MPEG-TS chunks ──► buffer folder
+ mic         ─┘   (one process,             (keyframe every chunk)      │
+                   separate audio tracks)                               │
+                                                                        ▼
+ hotkey ──► EsteefCap app ──► choose chunks covering [press − N, press]
+                    │                │
+                    │                └─► ffmpeg concat, -c copy ──► clip.mp4
+                    └─► tick / chime / spoken length
+```
+
+### Rolling buffer
+- ffmpeg encodes all the time and writes **1-second MPEG-TS chunks**. A keyframe at every chunk boundary (`-g <fps>`, forced IDR) means any chunk can start a clip.
+- The app keeps an index of chunks with their wall-clock start times. It deletes chunks older than the buffer length.
+- **Saving a clip copies the chunks without re-encoding** (ffmpeg concat + `-c copy`, then `+faststart` MP4). A save takes well under a second, and the clip keeps the exact recorded quality.
+- The start of a clip snaps to the keyframe just before it, so a clip may begin up to 1 s early. The end is cut exactly at the press. The app waits for the current chunk to close, at most 1 s, before saving.
+
+### Capture (anticheat-safe)
+- The video comes from ffmpeg's `gfxcapture` source (Windows Graphics Capture) aimed at the game's window. This is the same capture path the Windows Snipping Tool and Xbox Game Bar use. **Nothing is injected into or hooks the game process.**
+- The fallback is `ddagrab` (Desktop Duplication) cropped to the window's rectangle, for games where `gfxcapture` gives a black or frozen picture.
+- The window is chosen in one of two ways:
+  - **Follow game (default):** follows the foreground window when it matches a game in the game list, or when it is fullscreen or borderless.
+  - **Pinned:** a specific window picked from a list.
+- When the game closes, or the window changes size, the app restarts the capture. The buffer survives the restart: chunks from before and after it can be joined.
+
+### Audio, on separate tracks
+| Track | Source |
+|---|---|
+| 1 | Game only, via WASAPI **process loopback**: just the game's own process tree (Windows 10 2004 and later) |
+| 2 | Voice chat, also via process loopback: Discord or any app picked in settings |
+| 3 | Microphone |
+| 4 | Optional full mix of everything, for players who want one track |
+
+The app captures audio itself, with NAudio and the process loopback API. It sends raw PCM to ffmpeg over named pipes, so all tracks land in the same chunks as the video. **Keeping audio and video in sync is the main technical risk.** Phase 0 measures it before anything else is built.
+
+### Hotkeys
+- Global hotkeys are registered with `RegisterHotKey`. This is the standard Windows hotkey API. It does not hook the keyboard, and anticheat does not care about it.
+- **Tap logic:**
+  - The first tap records the anchor time T and plays a tick.
+  - Each later tap within the tap window (default 400 ms) adds one increment, plays a tick and restarts the window.
+  - When the window runs out, the app saves `min(taps × increment, buffer length)` seconds ending at T, and plays the save chime.
+  - Reaching the buffer length plays a different "maxed" sound.
+- **Extend:** within 30 s of a save (adjustable), each press of the extend key adds one increment to the start of the last clip. The end point stays the same, and the file is replaced. If the buffer no longer holds the earlier footage, an error sound plays.
+- Controller buttons (XInput) are planned for later.
+
+### Sounds
+| Event | Sound |
+|---|---|
+| Tap counted | Short tick |
+| Clip saved | Chime. Optionally, a voice says the length ("forty-five seconds") using Windows speech |
+| Buffer limit reached | "Maxed" tone |
+| Save failed, or the extend window has passed | Low error tone |
+| Capture lost or recovered | Optional tones |
+
+Everything plays through the default output device, or a device picked in settings, with its own volume slider.
+
+## Admin panel
+
+EsteefCap runs as a tray app with a settings window in the Esteef.Ai look: dark theme, muted traditional colors.
+
+| Section | Settings |
+|---|---|
+| Capture | Follow game / pinned window, game list (exe names), capture method (gfxcapture / ddagrab), FPS (30/60/120/144), output resolution (native or scaled) |
+| Encoder | NVENC H.264 / HEVC / AV1 (AV1 needs RTX 40 or newer), bitrate or quality (CQ), preset |
+| Buffer | Length (up to the limit set by disk space), buffer folder. A live estimate shows the space needed: for example, 1440p60 at 50 Mbps ≈ 6 MB/s, so a 10-minute buffer ≈ 3.7 GB |
+| Output | Clip folder, a subfolder per game, filename template (default `{game}_{date}_{time}_{len}s.mp4`) |
+| Audio | Which tracks are on, the voice-chat app, the mic device, mix track on/off |
+| Hotkeys | Fixed-length keys (list), tap key + increment + tap window, extend key + extend window |
+| Feedback | Sound set, volume, output device, spoken length on/off, optional Windows notification |
+| General | Start with Windows, pause recording (tray), open the clip folder |
+
+Settings are stored in `%APPDATA%\EsteefCap\settings.json`.
+
+## Stack
+
+- **App:** C# / .NET 8, WPF for the settings window, a tray icon, NAudio for audio capture and the sounds, `System.Speech` for the spoken length.
+- **Engine:** ffmpeg 8.x (`gfxcapture`, `ddagrab`, `h264_nvenc` / `hevc_nvenc` / `av1_nvenc`), run as a child process. The release ships an **LGPL** ffmpeg build next to the exe. LGPL builds still include NVENC.
+- **Packaging:** a portable exe plus ffmpeg in a zip at first, with an installer later.
+
+## Phases
+
+| Phase | What | Done when |
+|---|---|---|
+| 0 — Spike | Script-level proof: gfxcapture + NVENC writing 1 s chunks, process-loopback audio through pipes, a lossless concat save | A 60 s clip from a real game plays with audio in sync (drift < 1 frame over 10 min), and a save takes < 1 s |
+| 1 — MVP | Tray app; fixed, tap and extend hotkeys; all sounds; separate audio tracks; follow-game window; settings window; per-game folders | Every hotkey type works in-game with the expected length, no overlay, settings survive a restart |
+| 2 — Library | Clip browser with thumbnails, quick trim, rename, delete to the Recycle Bin, open in Explorer | |
+| 3 — More hardware | AMD AMF, Intel QSV, controller hotkeys (XInput) | |
+| 4 — Extras | Highlight reel from several clips, optional auto-upload, replay markers | |
+
+## Risks and open questions
+
+- **Audio/video sync** across separate capture paths. This is the reason for phase 0.
+- **Exclusive fullscreen games:** Windows Graphics Capture can show black or a frozen picture in some of them. The fallback is `ddagrab`, or recommending borderless mode.
+- **Process loopback** misses audio from games whose sound runs in a separate helper process. The fix is a "capture this process tree" option.
+- **Encoder load:** NVENC is a separate chip on the GPU, but the capture still copies frames. Measure the FPS cost in a demanding game during phase 0.
+- **Disk wear:** the buffer writes all the time (about 22 GB an hour at 50 Mbps). Let the user put the buffer folder on a drive that can take it.

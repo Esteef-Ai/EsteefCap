@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+*.user
+publish/
+release/
+ffmpeg/
+buffer/
+*.ts
+*.mp4
