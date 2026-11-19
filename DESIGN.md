@@ -40,11 +40,13 @@ Feedback is **sound only**. There is no overlay, because some anticheat systems 
 ### Rolling buffer
 - ffmpeg encodes all the time and writes **1-second MPEG-TS chunks**. A keyframe at every chunk boundary (`-g <fps>`, forced IDR) means any chunk can start a clip.
 - The app keeps an index of chunks with their wall-clock start times. It deletes chunks older than the buffer length.
-- **Saving a clip copies the chunks without re-encoding** (ffmpeg concat + `-c copy`, then `+faststart` MP4). A save takes well under a second, and the clip keeps the exact recorded quality.
+- **Saving a clip copies the chunks without re-encoding.** The app joins the chosen chunks byte for byte into a temp `.ts` file, then remuxes it with `-copyts -c copy` into an MP4 (no `+faststart`: it rewrites the whole file and turned a 1.4 s save of 10 minutes into 59 s; "make web-ready" can be a separate background step). A save takes well under a second, and the clip keeps the exact recorded quality.
+  - *Phase 0 finding:* do **not** use ffmpeg's concat demuxer. It shifts each chunk by that chunk's length, and audio packets run about 40 ms past the video in every chunk, so audio slid about 35 ms per second. Joining the bytes keeps the chunks' own continuous timestamps.
+  - *Phase 0 finding:* write the joined file to disk, don't pipe it. Piping into ffmpeg took 5.6 s for 30 chunks; the file took 0.4 s.
 - The start of a clip snaps to the keyframe just before it, so a clip may begin up to 1 s early. The end is cut exactly at the press. The app waits for the current chunk to close, at most 1 s, before saving.
 
 ### Capture (anticheat-safe)
-- The video comes from ffmpeg's `gfxcapture` source (Windows Graphics Capture) aimed at the game's window. This is the same capture path the Windows Snipping Tool and Xbox Game Bar use. **Nothing is injected into or hooks the game process.**
+- The video comes from ffmpeg's `gfxcapture` source, sent straight to NVENC as GPU frames (no copy through system memory: 4x less CPU in phase 0), (Windows Graphics Capture) aimed at the game's window. This is the same capture path the Windows Snipping Tool and Xbox Game Bar use. **Nothing is injected into or hooks the game process.**
 - The fallback is `ddagrab` (Desktop Duplication) cropped to the window's rectangle, for games where `gfxcapture` gives a black or frozen picture.
 - The window is chosen in one of two ways:
   - **Follow game (default):** follows the foreground window when it matches a game in the game list, or when it is fullscreen or borderless.
@@ -59,7 +61,15 @@ Feedback is **sound only**. There is no overlay, because some anticheat systems 
 | 3 | Microphone |
 | 4 | Optional full mix of everything, for players who want one track |
 
-The app captures audio itself, with NAudio and the process loopback API. It sends raw PCM to ffmpeg over named pipes, so all tracks land in the same chunks as the video. **Keeping audio and video in sync is the main technical risk.** Phase 0 measures it before anything else is built.
+The app captures audio itself, with NAudio 3.3 (`WasapiRecorderBuilder.WithProcessLoopback`). It sends raw PCM to ffmpeg over named pipes, so all tracks land in the same chunks as the video.
+
+### Keeping audio and video on one clock (phase 0)
+Both `gfxcapture` and `ddagrab` reset time to zero at their first frame, and the audio pipes start at zero when ffmpeg opens them. Left alone, the offset between them changed by up to 300 ms from one recording to the next. The fix:
+- The app picks a start moment **T0** (wall clock, microseconds) before launching anything.
+- **Audio:** the audio tool maps T0 onto the Windows performance counter (QPC). It places every packet on a timeline by the packet's own QPC timestamp, fills gaps with silence, and streams that timeline at a steady pace. A silent game or a drifting sound card can't move the audio.
+- **Video:** `setpts` stamps each frame `min(wallclock − T0, previous stamp + capture spacing)`. The spacing comes from Windows' capture timestamps, and the `min` settles on the least-delayed frame, so ffmpeg's startup backlog doesn't push the video late.
+- The hotkey press is measured against the same T0, so "the last N seconds" is exact.
+- **Measured in phase 0:** sound is +9 to +17 ms behind the picture (under one frame), the same in every recording, with 0.02 ms/min drift over 10 minutes. Details in `spike/RESULTS.md`.
 
 ### Hotkeys
 - Global hotkeys are registered with `RegisterHotKey`. This is the standard Windows hotkey API. It does not hook the keyboard, and anticheat does not care about it.
@@ -90,7 +100,7 @@ EsteefCap runs as a tray app with a settings window in the Esteef.Ai look: dark 
 |---|---|
 | Capture | Follow game / pinned window, game list (exe names), capture method (gfxcapture / ddagrab), FPS (30/60/120/144), output resolution (native or scaled) |
 | Encoder | NVENC H.264 / HEVC / AV1 (AV1 needs RTX 40 or newer), bitrate or quality (CQ), preset |
-| Buffer | Length (up to the limit set by disk space), buffer folder. A live estimate shows the space needed: for example, 1440p60 at 50 Mbps ≈ 6 MB/s, so a 10-minute buffer ≈ 3.7 GB |
+| Buffer | Length (up to the limit set by disk space), buffer folder (default on an SSD; warn if it is on a hard drive). A live estimate shows the space needed: for example, 1440p60 at 50 Mbps ≈ 6 MB/s, so a 10-minute buffer ≈ 3.7 GB |
 | Output | Clip folder, a subfolder per game, filename template (default `{game}_{date}_{time}_{len}s.mp4`) |
 | Audio | Which tracks are on, the voice-chat app, the mic device, mix track on/off |
 | Hotkeys | Fixed-length keys (list), tap key + increment + tap window, extend key + extend window |
@@ -101,7 +111,7 @@ Settings are stored in `%APPDATA%\EsteefCap\settings.json`.
 
 ## Stack
 
-- **App:** C# / .NET 8, WPF for the settings window, a tray icon, NAudio for audio capture and the sounds, `System.Speech` for the spoken length.
+- **App:** C# / .NET 10 (LTS; .NET 8 support ended 2026-11-10), WPF for the settings window, a tray icon, NAudio 3.3 for audio capture and the sounds, `System.Speech` for the spoken length.
 - **Engine:** ffmpeg 8.x (`gfxcapture`, `ddagrab`, `h264_nvenc` / `hevc_nvenc` / `av1_nvenc`), run as a child process. The release ships an **LGPL** ffmpeg build next to the exe. LGPL builds still include NVENC.
 - **Packaging:** a portable exe plus ffmpeg in a zip at first, with an installer later.
 
@@ -109,7 +119,7 @@ Settings are stored in `%APPDATA%\EsteefCap\settings.json`.
 
 | Phase | What | Done when |
 |---|---|---|
-| 0 — Spike | Script-level proof: gfxcapture + NVENC writing 1 s chunks, process-loopback audio through pipes, a lossless concat save | A 60 s clip from a real game plays with audio in sync (drift < 1 frame over 10 min), and a save takes < 1 s |
+| 0 — Spike (mostly done 2026-11-19) | Script-level proof: gfxcapture + NVENC writing 1 s chunks, process-loopback audio through pipes, a lossless concat save | A 60 s clip from a real game plays with audio in sync (drift < 1 frame over 10 min), and a save takes < 1 s |
 | 1 — MVP | Tray app; fixed, tap and extend hotkeys; all sounds; separate audio tracks; follow-game window; settings window; per-game folders | Every hotkey type works in-game with the expected length, no overlay, settings survive a restart |
 | 2 — Library | Clip browser with thumbnails, quick trim, rename, delete to the Recycle Bin, open in Explorer | |
 | 3 — More hardware | AMD AMF, Intel QSV, controller hotkeys (XInput) | |

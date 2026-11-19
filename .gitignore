@@ -8,3 +8,7 @@ ffmpeg/
 buffer/
 *.ts
 *.mp4
+*.log
+*.raw
+*.out
+spike/list.txt
