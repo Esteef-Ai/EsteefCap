@@ -104,27 +104,6 @@ public sealed class ClipSaver
         }
     }
 
-    double FirstPts(string file, string stream)
-    {
-        var (_, outp) = Run(FfprobeFor(_ffmpeg()), new[] { "-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time",
-                                                          "-read_intervals", "%+#5", "-of", "csv=p=0", file }, stdout: true);
-        var vals = outp.Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries)
-                       .Select(s => double.TryParse(s, NumberStyles.Float, Inv, out var d) ? d : double.NaN)
-                       .Where(d => !double.IsNaN(d)).ToList();
-        if (vals.Count == 0) throw new Exception($"could not read timestamps of {Path.GetFileName(file)}");
-        return vals.Min();
-    }
-
-    public static string FfprobeFor(string ffmpeg)
-    {
-        if (Path.IsPathRooted(ffmpeg))
-        {
-            var p = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
-            if (File.Exists(p)) return p;
-        }
-        return "ffprobe";
-    }
-
     static (int code, string text) Run(string exe, IEnumerable<string> args, bool stdout = false)
     {
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };

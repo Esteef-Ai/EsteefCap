@@ -1,21 +1,17 @@
 # Testing EsteefCap
 
-Thanks for testing. This is an early build (0.1.0): it works on the developer's PC, and your PC is the real test.
+Thanks for testing. This is an early build (0.1.1): it works on the developer's PC, and your PC is the real test.
 
 ## What you need
 
 - Windows 10 (version 2004 or newer) or Windows 11
 - An **NVIDIA** graphics card (GTX 10-series or newer). AMD and Intel are not supported yet.
-- **ffmpeg 8 or newer.** Install it once from a PowerShell or Command Prompt window:
-  ```
-  winget install Gyan.FFmpeg
-  ```
-  Then sign out and back in (or restart), so Windows finds it. Without ffmpeg, EsteefCap shows a notice that says so.
+- Nothing else: .NET and ffmpeg come with EsteefCap.
 
 ## Install
 
-1. Download **`EsteefCap-0.1.0-portable.exe`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases). It is a single file; you don't need to install .NET.
-2. Put it anywhere, for example in a folder called `EsteefCap` on your Desktop, and double-click it.
+1. Download **`EsteefCap-0.1.1-portable.zip`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases) (143 MB).
+2. Unzip it anywhere, for example to your Desktop. You get an `EsteefCap` folder: **keep it together**, because `EsteefCap.exe` needs the `ffmpeg` folder beside it. Double-click `EsteefCap.exe`.
 3. Windows may say *"Windows protected your PC"* because the exe isn't signed yet. Click **More info**, then **Run anyway**.
 4. EsteefCap sits in the **system tray** (the icons by the clock; you may need to click the `^` arrow). The first start opens the settings window.
 
@@ -63,7 +59,7 @@ Other things under **right-click tray icon, then Logs**:
 | Open log folder | `%APPDATA%\EsteefCap` (log, older log, settings) |
 | Open buffer folder | The rolling recording (deleted and refilled all the time) |
 
-## Known limits in 0.1.0
+## Known limits in 0.1.1
 
 - NVIDIA only.
 - If a game is **minimized**, the video pauses (voice chat and mic keep recording).

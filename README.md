@@ -26,19 +26,21 @@ Design and measurements: [DESIGN.md](DESIGN.md), [spike/RESULTS.md](spike/RESULT
 
 ## Try it
 
-**Testers: download the portable exe from [Releases](https://github.com/Esteef-Ai/EsteefCap/releases) and follow [TESTING.md](TESTING.md)** (setup, keys, and how to send logs).
+**Testers: download `EsteefCap-<version>-portable.zip` from [Releases](https://github.com/Esteef-Ai/EsteefCap/releases), unzip, and follow [TESTING.md](TESTING.md)** (setup, keys, and how to send logs).
 
-Needs Windows 10 2004+ / 11, an NVIDIA GPU and ffmpeg 8+ (`winget install Gyan.FFmpeg`, or put `ffmpeg.exe` and `ffprobe.exe` in an `ffmpeg` folder next to `EsteefCap.exe`). The portable exe includes .NET.
+Needs Windows 10 2004+ / 11 and an NVIDIA GPU. The zip includes .NET (inside the exe) and an LGPL build of ffmpeg 9 (the `ffmpeg` folder; see `THIRD-PARTY-NOTICES.txt`, with the matching FFmpeg source attached to each release).
 
 EsteefCap lives in the system tray. The first start opens the settings window. Double-click the tray icon to open it again. **Right-click the tray icon, then Logs** to save the logs as a zip on your Desktop, or to open the log file or folder.
 
 ## Build it
 
+Needs the .NET 10 SDK, Python, and an LGPL **shared** FFmpeg build (8+, with `gfxcapture` and NVENC) from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) plus its matching source:
+
 ```
-dotnet publish src/EsteefCap -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o release/portable
+python packaging/package.py --ffmpeg <unzipped ffmpeg-*-win64-lgpl-shared-* folder> --source <ffmpeg source .tar.gz>
 ```
 
-Needs the .NET 10 SDK. `src/EsteefCap/make_icon.py` redraws the icon (Pillow).
+This publishes the self-contained exe and writes `release/EsteefCap-<version>-portable.zip` (exe, `ffmpeg` folder, README.txt, THIRD-PARTY-NOTICES.txt). It refuses a non-LGPL ffmpeg. Attach the zip **and** the FFmpeg source tarball to the GitHub release. `src/EsteefCap/make_icon.py` redraws the icon (Pillow).
 
 - Games that run **full screen** are picked up automatically. Games in a **window** must be added once under *Capture → Games*.
 - The buffer is cleared whenever you save settings.

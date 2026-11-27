@@ -33,7 +33,7 @@ Feedback is **sound only**. There is no overlay, because some anticheat systems 
 - **Silent-mic warning:** if the mic track has stayed at digital silence (peak under -60 dBFS) for 2 minutes, a tray notice says so.
 - **Clear notices** when ffmpeg is missing or too old (no `gfxcapture`), when audio recording stops, and when video capture fails 3 times.
 - **Logs for testers:** tray menu, then Logs: *Save logs to Desktop* (zip of log.txt, log.old.txt, settings.json), *Open log file*, *Open log folder*, *Open buffer folder*. The log rotates at 2 MB.
-- **Portable release:** one self-contained exe (83 MB, .NET inside) on GitHub Releases. ffmpeg is installed separately (`winget install Gyan.FFmpeg`) for now; bundling an LGPL build is still to do.
+- **Portable release (0.1.1):** a zip with the self-contained exe (.NET inside) and an **LGPL v3 shared build of ffmpeg 9.0** (BtbN, unmodified) in an `ffmpeg` folder beside it, plus README.txt and THIRD-PARTY-NOTICES.txt. The exact FFmpeg source is attached to the same GitHub release. ffmpeg runs as a separate program and its DLLs can be swapped. EsteefCap no longer uses ffprobe. Built by `packaging/package.py`.
 
 ## How it works
 
@@ -126,7 +126,7 @@ Settings are stored in `%APPDATA%\EsteefCap\settings.json`.
 ## Stack
 
 - **App:** C# / .NET 10 (LTS; .NET 8 support ended 2026-11-10), WPF for the settings window, a tray icon, NAudio 3.3 for audio capture and the sounds, `System.Speech` for the spoken length.
-- **Engine:** ffmpeg 8.x (`gfxcapture`, `ddagrab`, `h264_nvenc` / `hevc_nvenc` / `av1_nvenc`), run as a child process. The release ships an **LGPL** ffmpeg build next to the exe. LGPL builds still include NVENC.
+- **Engine:** ffmpeg 8+ (`gfxcapture`, `ddagrab`, `h264_nvenc` / `hevc_nvenc` / `av1_nvenc`), run as a child process. The release ships an **LGPL v3 shared** ffmpeg 9.0 build (BtbN) next to the exe. LGPL builds still include NVENC.
 - **Packaging:** a portable exe plus ffmpeg in a zip at first, with an installer later.
 
 ## Phases

@@ -1,0 +1,38 @@
+EsteefCap by Esteef.Ai - third-party software
+==============================================
+
+FFmpeg (folder "ffmpeg")
+------------------------
+EsteefCap runs FFmpeg as a separate program (ffmpeg.exe) to capture and encode
+video. The FFmpeg in the "ffmpeg" folder is an unmodified build from the
+BtbN/FFmpeg-Builds project:
+
+  Build:    {build_name}
+  Version:  {ffmpeg_version}
+  Source:   FFmpeg commit {ffmpeg_commit}
+            https://github.com/FFmpeg/FFmpeg/tree/{ffmpeg_commit}
+  Builder:  https://github.com/BtbN/FFmpeg-Builds (build scripts and configuration)
+
+FFmpeg is licensed under the GNU Lesser General Public License, version 3 or
+later (this build enables the LGPL v3 option). The full licence text is in
+ffmpeg\LICENSE.txt. FFmpeg is a trademark of Fabrice Bellard, originator of the
+FFmpeg project.
+
+The complete source code of this FFmpeg build is available:
+  - attached to the same EsteefCap release on GitHub
+    (https://github.com/Esteef-Ai/EsteefCap/releases), file
+    {source_name}
+  - and at https://github.com/FFmpeg/FFmpeg/tree/{ffmpeg_commit}
+
+The FFmpeg libraries (the .dll files) are shared libraries. You may replace them,
+or ffmpeg.exe, with your own build of FFmpeg: EsteefCap uses whatever ffmpeg.exe
+is in the "ffmpeg" folder next to EsteefCap.exe. It needs FFmpeg 8 or newer with
+the gfxcapture filter and NVENC encoders.
+
+.NET runtime
+------------
+EsteefCap.exe contains the Microsoft .NET runtime (MIT licence),
+https://github.com/dotnet/runtime
+
+NAudio (MIT licence) - https://github.com/naudio/NAudio
+System.Speech (MIT licence) - https://github.com/dotnet/runtime

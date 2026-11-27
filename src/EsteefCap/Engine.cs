@@ -298,12 +298,12 @@ public sealed class Engine : IDisposable
             using var p = System.Diagnostics.Process.Start(psi)!;
             string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(10000);
             if (!o.Contains("gfxcapture"))
-                return "Your ffmpeg is too old to capture game windows. EsteefCap needs ffmpeg 8 or newer: run  winget install Gyan.FFmpeg  then restart EsteefCap.";
+                return "The ffmpeg EsteefCap found is too old to capture game windows (it needs 8 or newer). Keep the ffmpeg folder that comes with EsteefCap next to EsteefCap.exe, then restart EsteefCap.";
             return null;
         }
         catch
         {
-            return "ffmpeg was not found. Install it with  winget install Gyan.FFmpeg  (or put ffmpeg.exe and ffprobe.exe in an ffmpeg folder next to EsteefCap.exe), then restart EsteefCap.";
+            return "ffmpeg was not found. EsteefCap comes with it in the ffmpeg folder next to EsteefCap.exe: unzip the whole EsteefCap folder again (keep the ffmpeg folder beside the exe), then restart EsteefCap.";
         }
     }
 
