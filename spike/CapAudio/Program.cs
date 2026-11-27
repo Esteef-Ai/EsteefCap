@@ -2,7 +2,8 @@
 //
 //   CapAudio --pid <id>  --pipe <name>   audio of one process (and its children)
 //   CapAudio --system    --pipe <name>   everything on the default output device
-//   CapAudio --mic       --pipe <name>   default microphone
+//   CapAudio --mic [name] --pipe <name>  microphone (default, or first whose name contains [name])
+//   CapAudio --list                       list microphones and outputs
 //
 // Output: raw f32le, 48 kHz, stereo, on \\.\pipe\<name>, paced by the wall clock.
 // Each packet is placed on a timeline by its QPC timestamp. Gaps (a silent game)
@@ -16,17 +17,32 @@ const int Rate = 48000, Ch = 2;
 const int LatencyMs = 60;                    // how far behind "now" we emit
 const int RingFrames = Rate * 4;             // 4 s timeline
 
-string? pipeName = null; string mode = ""; uint pid = 0; long t0Unix = 0;
+string? pipeName = null; string mode = ""; uint pid = 0; long t0Unix = 0; string? micName = null;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
         case "--pid": mode = "pid"; pid = uint.Parse(args[++i]); break;
         case "--system": mode = "system"; break;
-        case "--mic": mode = "mic"; break;
+        case "--mic": mode = "mic"; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) micName = args[++i]; break;
+        case "--list": mode = "list"; break;
         case "--pipe": pipeName = args[++i]; break;
         case "--t0": t0Unix = long.Parse(args[++i]); break;   // shared start, unix microseconds
     }
+}
+if (mode == "list")
+{
+    var en = new MMDeviceEnumerator();
+    var defMic = en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console).FriendlyName;
+    var defOut = en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console).FriendlyName;
+    Console.WriteLine("Microphones:");
+    foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+        Console.WriteLine($"  {(d.FriendlyName == defMic ? "*" : " ")} {d.FriendlyName}  (muted: {d.AudioEndpointVolume.Mute}, level {d.AudioEndpointVolume.MasterVolumeLevelScalar:P0})");
+    Console.WriteLine("Outputs:");
+    foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+        Console.WriteLine($"  {(d.FriendlyName == defOut ? "*" : " ")} {d.FriendlyName}");
+    Console.WriteLine("(* = Windows default)");
+    return 0;
 }
 if (pipeName == null || mode == "") { Console.Error.WriteLine("usage: CapAudio (--pid N | --system | --mic) --pipe NAME"); return 2; }
 
@@ -34,7 +50,16 @@ var fmt = WaveFormat.CreateIeeeFloatWaveFormat(Rate, Ch);
 var b = new WasapiRecorderBuilder().WithFormat(fmt);
 if (mode == "pid") b = b.WithProcessLoopback(pid, ProcessLoopbackMode.IncludeTargetProcessTree);
 else if (mode == "system") b = b.WithLoopbackCapture();
-else b = b.WithDevice(new MMDeviceEnumerator().GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console));
+else
+{
+    var en = new MMDeviceEnumerator();
+    MMDevice dev = micName == null
+        ? en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console)
+        : en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active).FirstOrDefault(d => d.FriendlyName.Contains(micName, StringComparison.OrdinalIgnoreCase))
+          ?? throw new Exception($"no microphone matching '{micName}'");
+    Console.Error.WriteLine($"[mic] device: {dev.FriendlyName}");
+    b = b.WithDevice(dev);
+}
 WasapiRecorder rec = await b.BuildAsync();
 if (rec.WaveFormat.SampleRate != Rate || rec.WaveFormat.Channels != Ch || rec.WaveFormat.Encoding != WaveFormatEncoding.IeeeFloat)
 { Console.Error.WriteLine($"capture format is {rec.WaveFormat}, expected 48k float stereo"); return 3; }

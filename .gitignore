@@ -12,3 +12,5 @@ buffer/
 *.raw
 *.out
 spike/list.txt
+*.jpg
+spike/t0.txt
