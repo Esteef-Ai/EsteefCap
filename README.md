@@ -32,6 +32,10 @@ Needs Windows 10 2004+ / 11 and an NVIDIA GPU. The zip includes .NET (inside the
 
 EsteefCap lives in the system tray. The first start opens the settings window. Double-click the tray icon to open it again. **Right-click the tray icon, then Logs** to save the logs as a zip on your Desktop, or to open the log file or folder.
 
+- Games that run **full screen** are picked up automatically. Games in a **window** must be added once under *Capture → Games*.
+- The buffer is cleared whenever you save settings.
+- Settings and a log are in `%APPDATA%\EsteefCap`. The buffer defaults to `%LOCALAPPDATA%\EsteefCap\buffer`; keep it on an SSD.
+
 ## Build it
 
 Needs the .NET 10 SDK, Python, and an LGPL **shared** FFmpeg build (8+, with `gfxcapture` and NVENC) from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) plus its matching source:
@@ -41,10 +45,6 @@ python packaging/package.py --ffmpeg <unzipped ffmpeg-*-win64-lgpl-shared-* fold
 ```
 
 This publishes the self-contained exe and writes `release/EsteefCap-<version>-portable.zip` (exe, `ffmpeg` folder, README.txt, THIRD-PARTY-NOTICES.txt). It refuses a non-LGPL ffmpeg. Attach the zip **and** the FFmpeg source tarball to the GitHub release. `src/EsteefCap/make_icon.py` redraws the icon (Pillow).
-
-- Games that run **full screen** are picked up automatically. Games in a **window** must be added once under *Capture → Games*.
-- The buffer is cleared whenever you save settings.
-- Settings and a log are in `%APPDATA%\EsteefCap`. The buffer defaults to `%LOCALAPPDATA%\EsteefCap\buffer`; keep it on an SSD.
 
 ## Test without playing
 
