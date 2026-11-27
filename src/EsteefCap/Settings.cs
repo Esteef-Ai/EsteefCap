@@ -99,7 +99,10 @@ public static class Log
             lock (Gate)
             {
                 Directory.CreateDirectory(AppSettings.DataFolder);
-                File.AppendAllText(Path.Combine(AppSettings.DataFolder, "log.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {msg}{Environment.NewLine}");
+                string path = Path.Combine(AppSettings.DataFolder, "log.txt");
+                var fi = new FileInfo(path);
+                if (fi.Exists && fi.Length > 2_000_000) File.Move(path, Path.Combine(AppSettings.DataFolder, "log.old.txt"), true);
+                File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {msg}{Environment.NewLine}");
             }
         }
         catch { }

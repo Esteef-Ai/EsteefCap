@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +28,8 @@ public sealed class AudioTrack : IDisposable
     public string Name { get; }
     public string PipeName { get; }
     public string SourceLabel { get; private set; } = "none";
+    /// <summary>Loudest sample since the source started (0..1). Used to warn about a silent mic.</summary>
+    public float Peak { get; private set; }
 
     readonly float[] _ring = new float[RingFrames * Ch];
     readonly object _gate = new();
@@ -99,6 +102,7 @@ public sealed class AudioTrack : IDisposable
             if (idx + frames > _written + RingFrames) return;   // absurd timestamp: drop rather than wrap
             bool silent = (flags & AudioClientBufferFlags.Silent) != 0;
             var src = MemoryMarshal.Cast<byte, float>(buf);
+            if (!silent) { float pk = Peak; foreach (var v in src) { float a = Math.Abs(v); if (a > pk) pk = a; } Peak = pk; }
             for (int f = 0; f < frames; f++)
             {
                 long p = ((idx + f) % RingFrames) * Ch;
@@ -112,12 +116,44 @@ public sealed class AudioTrack : IDisposable
 
     public Task SetMicAsync(string nameContains)
     {
-        var en = new MMDeviceEnumerator();
-        MMDevice? dev = string.IsNullOrWhiteSpace(nameContains)
-            ? en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console)
-            : en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active).FirstOrDefault(d => d.FriendlyName.Contains(nameContains, StringComparison.OrdinalIgnoreCase));
-        if (dev == null) { Log.Write($"audio {Name}: no microphone matching '{nameContains}'"); return SwapAsync(null, "none"); }
+        MMDevice? dev = FindMic(nameContains, out string why);
+        Log.Write($"audio {Name}: microphone {(dev == null ? "none" : dev.FriendlyName)} ({why})");
+        if (dev == null) return SwapAsync(null, "none");
+        Peak = 0;
         return SwapAsync(new WasapiRecorderBuilder().WithDevice(dev), dev.FriendlyName);
+    }
+
+    /// <summary>
+    /// The mic to record. A name picks that mic. Empty means automatic: the mic of the headset the sound plays on
+    /// ("Headphones (Brand Headset Game)" goes with "Headset Microphone (Brand Headset Chat)"),
+    /// else Windows' default mic. Windows' default is often a different, unused headset.
+    /// </summary>
+    public static MMDevice? FindMic(string nameContains, out string why)
+    {
+        var en = new MMDeviceEnumerator();
+        var mics = en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active).ToList();
+        if (!string.IsNullOrWhiteSpace(nameContains))
+        {
+            why = "chosen in settings";
+            return mics.FirstOrDefault(d => d.FriendlyName.Contains(nameContains, StringComparison.OrdinalIgnoreCase));
+        }
+        try
+        {
+            string core = DeviceCore(en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console).FriendlyName);
+            var same = mics.FirstOrDefault(d => DeviceCore(d.FriendlyName).Equals(core, StringComparison.OrdinalIgnoreCase));
+            if (same != null) { why = "automatic: same device as the sound output"; return same; }
+        }
+        catch { }
+        why = "automatic: Windows default microphone";
+        try { return en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console); } catch { return mics.FirstOrDefault(); }
+    }
+
+    /// <summary>"Headphones (3- Brand Headset Game)" becomes "3- Brand Headset".</summary>
+    public static string DeviceCore(string friendly)
+    {
+        var m = Regex.Match(friendly, @"\((.*)\)\s*$");
+        string c = m.Success ? m.Groups[1].Value : friendly;
+        return Regex.Replace(c, @"\s+(Game|Chat|Voice|Mic|Microphone|Speakers?|Headphones?)$", "", RegexOptions.IgnoreCase).Trim();
     }
 
     public Task SetSystemMixAsync() => SwapAsync(new WasapiRecorderBuilder().WithLoopbackCapture(), "output mix");

@@ -17,6 +17,9 @@
     <Copyright>Esteef.Ai</Copyright>
     <Description>EsteefCap by Esteef.Ai - retroactive game clipping</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>EsteefCap.ico</ApplicationIcon>
+    <FileVersion>0.1.0.0</FileVersion>
+    <AssemblyTitle>EsteefCap</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

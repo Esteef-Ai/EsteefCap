@@ -24,16 +24,21 @@ EsteefCap records your game window into a rolling buffer and saves what *already
 
 Design and measurements: [DESIGN.md](DESIGN.md), [spike/RESULTS.md](spike/RESULTS.md).
 
-## Run it
+## Try it
 
-Needs Windows 10 2004+ / 11, an NVIDIA GPU, the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) and ffmpeg 8.x (put `ffmpeg.exe` and `ffprobe.exe` in an `ffmpeg` folder next to `EsteefCap.exe`, or on PATH).
+**Testers: download the portable exe from [Releases](https://github.com/Esteef-Ai/EsteefCap/releases) and follow [TESTING.md](TESTING.md)** (setup, keys, and how to send logs).
+
+Needs Windows 10 2004+ / 11, an NVIDIA GPU and ffmpeg 8+ (`winget install Gyan.FFmpeg`, or put `ffmpeg.exe` and `ffprobe.exe` in an `ffmpeg` folder next to `EsteefCap.exe`). The portable exe includes .NET.
+
+EsteefCap lives in the system tray. The first start opens the settings window. Double-click the tray icon to open it again. **Right-click the tray icon, then Logs** to save the logs as a zip on your Desktop, or to open the log file or folder.
+
+## Build it
 
 ```
-dotnet publish src/EsteefCap -c Release -r win-x64 --self-contained false -o release/EsteefCap
-release\EsteefCap\EsteefCap.exe
+dotnet publish src/EsteefCap -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o release/portable
 ```
 
-EsteefCap lives in the system tray. The first start opens the settings window. Double-click the tray icon to open it again.
+Needs the .NET 10 SDK. `src/EsteefCap/make_icon.py` redraws the icon (Pillow).
 
 - Games that run **full screen** are picked up automatically. Games in a **window** must be added once under *Capture → Games*.
 - The buffer is cleared whenever you save settings.

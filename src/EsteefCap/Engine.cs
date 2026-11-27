@@ -27,7 +27,9 @@ public sealed class Engine : IDisposable
     readonly ChunkIndex _index = new();
     readonly ClipSaver _saver;
     readonly List<AudioTrack> _tracks = new();
-    AudioTrack? _gameTrack, _voiceTrack;
+    AudioTrack? _gameTrack, _voiceTrack, _micTrack;
+    bool _micWarned, _audioStopLogged, _disposed;
+    int _videoFailures;
     ChunkRecorder? _audioRec, _videoRec;
     WindowInfo? _target;
     int _session, _voicePid = -1;
@@ -38,6 +40,8 @@ public sealed class Engine : IDisposable
 
     public event Action<string>? StatusChanged;
     public event Action<ClipResult>? ClipFinished;
+    /// <summary>Something the player should know about (shown as a tray notice): title, text.</summary>
+    public event Action<string, string>? Notice;
     public string Status { get; private set; } = "Starting";
     public string? CurrentGame => _target == null ? null : GameName(_target);
 
@@ -62,12 +66,14 @@ public sealed class Engine : IDisposable
         Directory.CreateDirectory(S.BufferFolder);
         foreach (var f in Directory.EnumerateFiles(S.BufferFolder))
             if (f.EndsWith(".ts") || f.EndsWith(".csv")) { try { File.Delete(f); } catch { } }
-        Log.Write($"engine start: buffer {S.BufferSeconds}s in {S.BufferFolder}, ffmpeg {_ffmpeg}");
+        Log.Write($"engine start: EsteefCap {typeof(Engine).Assembly.GetName().Version}, buffer {S.BufferSeconds}s in {S.BufferFolder}, ffmpeg {_ffmpeg}");
+        var ff = CheckFfmpeg(_ffmpeg);
+        if (ff != null) { Log.Write("ffmpeg problem: " + ff); Notice?.Invoke("EsteefCap can't record", ff); }
 
         if (S.GameTrack) _tracks.Add(_gameTrack = new AudioTrack("game"));
         if (S.VoiceTrack) _tracks.Add(_voiceTrack = new AudioTrack("voice"));
         AudioTrack? mic = null, mix = null;
-        if (S.MicTrack) _tracks.Add(mic = new AudioTrack("mic"));
+        if (S.MicTrack) _tracks.Add(_micTrack = mic = new AudioTrack("mic"));
         if (S.MixTrack) _tracks.Add(mix = new AudioTrack("mix"));
         foreach (var t in _tracks) t.Start();
         if (mic != null) _ = mic.SetMicAsync(S.MicName);
@@ -99,20 +105,40 @@ public sealed class Engine : IDisposable
                 if (pid != _voicePid) { _voicePid = pid; _ = _voiceTrack.SetProcessAsync(pid, S.VoiceApp); }
             }
 
-            if (_audioRec != null && !_audioRec.Running)
-                Log.Write("audio ffmpeg stopped; audio tracks will be missing until restart");
+            if (_audioRec != null && !_audioRec.Running && !_audioStopLogged)
+            {
+                _audioStopLogged = true;
+                Log.Write($"audio ffmpeg stopped ({_audioRec.LastErrors()}); clips will have no sound until EsteefCap restarts");
+                Notice?.Invoke("EsteefCap: audio stopped", "Audio recording stopped. Clips will be silent until you restart EsteefCap. Please send the log (tray menu, Save logs to Desktop).");
+            }
+
+            // A mic that stays at digital silence is almost always the wrong device (e.g. an unused headset).
+            if (_micTrack != null && !_micWarned && Clock.Now > 120 && _micTrack.Peak < 0.001f)
+            {
+                _micWarned = true;
+                Log.Write($"mic track silent for 2 minutes ({_micTrack.SourceLabel})");
+                Notice?.Invoke("EsteefCap: your mic track is silent",
+                    $"Nothing has come from \"{_micTrack.SourceLabel}\" for 2 minutes. If you were talking, pick your mic in Settings > Audio.");
+            }
 
             if (_paused) return;
             var want = PickTarget();
             if (want != null && (_target == null || want.Hwnd != _target.Hwnd)) { SwitchTo(want); return; }
             if (_target == null) { SetStatus("Waiting for a game"); return; }
             var now = Native.Describe(_target.Hwnd);
-            if (now == null) { ClearTarget("Waiting for a game"); return; }
+            if (now == null) { Log.Write($"game window closed ({_target.Exe}); video capture ended"); ClearTarget("Waiting for a game"); return; }
             bool resized = Math.Abs(now.Width - _target.Width) > 1 || Math.Abs(now.Height - _target.Height) > 1;
             bool died = _videoRec == null || !_videoRec.Running;
             if ((resized && now.Width > 0 && now.Height > 0) || (died && DateTime.UtcNow - _lastVideoStart > TimeSpan.FromSeconds(5)))
             {
-                if (died) Log.Write($"video stopped ({_videoRec?.LastErrors()}); restarting");
+                if (died)
+                {
+                    _videoFailures++;
+                    Log.Write($"video stopped ({_videoRec?.LastErrors()}); restarting (failure {_videoFailures})");
+                    if (_videoFailures == 3)
+                        Notice?.Invoke("EsteefCap: video capture keeps failing",
+                            "Recording this game keeps stopping. An NVIDIA GPU and ffmpeg 8 or newer are needed. Please send the log (tray menu, Save logs to Desktop).");
+                }
                 SwitchTo(now);
             }
         }
@@ -262,8 +288,29 @@ public sealed class Engine : IDisposable
         _ = SaveAsync(last.End, want, last);
     }
 
+    /// <summary>Returns a problem description, or null when ffmpeg is usable (found, and new enough to capture windows).</summary>
+    public static string? CheckFfmpeg(string ffmpeg)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo(ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            psi.ArgumentList.Add("-hide_banner"); psi.ArgumentList.Add("-filters");
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(10000);
+            if (!o.Contains("gfxcapture"))
+                return "Your ffmpeg is too old to capture game windows. EsteefCap needs ffmpeg 8 or newer: run  winget install Gyan.FFmpeg  then restart EsteefCap.";
+            return null;
+        }
+        catch
+        {
+            return "ffmpeg was not found. Install it with  winget install Gyan.FFmpeg  (or put ffmpeg.exe and ffprobe.exe in an ffmpeg folder next to EsteefCap.exe), then restart EsteefCap.";
+        }
+    }
+
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _tick?.Dispose(); _tapTimer?.Dispose(); _extendTimer?.Dispose();
         _videoRec?.Dispose();
         _audioRec?.Dispose();

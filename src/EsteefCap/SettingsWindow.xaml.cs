@@ -12,7 +12,7 @@ namespace EsteefCap;
 
 public partial class SettingsWindow : Window
 {
-    const string DefaultMic = "(Windows default microphone)";
+    const string DefaultMic = "(Automatic: the mic of the headset you hear sound on)";
     readonly App _app;
     readonly AppSettings _s;
     readonly List<(TextBox key, TextBox secs, FrameworkElement row)> _fixedRows = new();
@@ -98,10 +98,9 @@ public partial class SettingsWindow : Window
             : MicCombo.Items.Cast<string>().FirstOrDefault(n => n.Contains(_s.MicName, StringComparison.OrdinalIgnoreCase)) ?? DefaultMic;
         try
         {
-            var en = new MMDeviceEnumerator();
-            string defMic = en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console).FriendlyName;
-            string defOut = en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console).FriendlyName;
-            MicHint.Text = $"Windows' default microphone is \"{defMic}\" and your sound plays on \"{defOut}\". If that mic isn't the one you talk into, pick yours.";
+            var auto = AudioTrack.FindMic("", out string why);
+            string defOut = new MMDeviceEnumerator().GetDefaultAudioEndpoint(DataFlow.Render, Role.Console).FriendlyName;
+            MicHint.Text = $"Automatic picks \"{auto?.FriendlyName ?? "no microphone"}\" ({why.Replace("automatic: ", "")}; your sound plays on \"{defOut}\"). If that isn't the mic you talk into, pick yours. EsteefCap warns you if the mic track stays silent.";
         }
         catch { }
         MixTrackCheck.IsChecked = _s.MixTrack;

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -58,6 +59,7 @@ public partial class App : System.Windows.Application
         {
             if (!r.Ok && _tray != null) _tray.ShowBalloonTip(3000, "EsteefCap", $"Could not save the clip: {r.Message}", Forms.ToolTipIcon.Warning);
         });
+        _engine.Notice += (title, text) => Dispatcher.BeginInvoke(() => _tray?.ShowBalloonTip(10000, title, text, Forms.ToolTipIcon.Warning));
         _engine.Start();
         RegisterHotkeys();
         Sounds.Started();
@@ -105,6 +107,15 @@ public partial class App : System.Windows.Application
         _pauseItem = new Forms.ToolStripMenuItem("Pause recording", null, (_, _) => TogglePause());
         menu.Items.Add(_pauseItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
+        var logs = new Forms.ToolStripMenuItem("Logs");
+        logs.DropDownItems.Add("Save logs to Desktop (zip for sending)", null, (_, _) => SaveLogsToDesktop());
+        logs.DropDownItems.Add("Open log file", null, (_, _) => OpenLogFile());
+        logs.DropDownItems.Add("Open log folder", null, (_, _) => OpenFolder(AppSettings.DataFolder));
+        logs.DropDownItems.Add("Open buffer folder", null, (_, _) => OpenFolder(Settings.BufferFolder));
+        menu.Items.Add(logs);
+        var ver = typeof(App).Assembly.GetName().Version;
+        menu.Items.Add(new Forms.ToolStripMenuItem($"EsteefCap {ver?.Major}.{ver?.Minor}.{ver?.Build} by Esteef.Ai") { Enabled = false });
+        menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit EsteefCap", null, (_, _) => Quit());
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => OpenSettings();
@@ -115,6 +126,37 @@ public partial class App : System.Windows.Application
         if (_statusItem != null) _statusItem.Text = s;
         if (_tray != null) _tray.Text = ("EsteefCap - " + s).Length > 63 ? ("EsteefCap - " + s)[..63] : "EsteefCap - " + s;
         _settingsWindow?.ShowStatus(s);
+    }
+
+    static void OpenLogFile()
+    {
+        string path = Path.Combine(AppSettings.DataFolder, "log.txt");
+        if (!File.Exists(path)) Log.Write("log opened from the tray");
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    }
+
+    /// <summary>Zips the log(s) and settings onto the Desktop, ready to attach to a bug report.</summary>
+    void SaveLogsToDesktop()
+    {
+        try
+        {
+            Log.Write($"logs saved for sending; status: {_engine?.Status}");
+            string zip = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"EsteefCap-logs-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.zip");
+            using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
+            {
+                foreach (var name in new[] { "log.txt", "log.old.txt", "settings.json" })
+                {
+                    string p = Path.Combine(AppSettings.DataFolder, name);
+                    if (!File.Exists(p)) continue;
+                    using var src = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var dst = z.CreateEntry(name).Open();
+                    src.CopyTo(dst);
+                }
+            }
+            _tray?.ShowBalloonTip(6000, "EsteefCap", $"Logs saved to your Desktop:\n{Path.GetFileName(zip)}", Forms.ToolTipIcon.Info);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{zip}\"") { UseShellExecute = true });
+        }
+        catch (Exception e) { System.Windows.MessageBox.Show("Could not save the logs: " + e.Message, "EsteefCap"); }
     }
 
     void TogglePause()

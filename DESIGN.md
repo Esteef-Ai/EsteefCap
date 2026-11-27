@@ -28,6 +28,13 @@ Feedback is **sound only**. There is no overlay, because some anticheat systems 
 - The segment list gives a capture's first chunk a start of 0, so saves skip that chunk. Audio is pruned 2 s later than video, and saves take one extra audio chunk at the start, because the tracks interleave slightly out of step.
 - Clips are named by what they hold (`_6s` when only 6 s existed) and carry track names (Game, Voice chat, Microphone, Everything).
 
+## After the owner's first session (2026-11-27)
+- **Microphone, automatic by default:** with no mic chosen, EsteefCap records the mic of the same device the sound plays on ("Headphones (X Game)" goes with "Headset Microphone (X Chat)"), else Windows' default. The owner's Windows default was an unused headset, and the first real clips had a silent mic track.
+- **Silent-mic warning:** if the mic track has stayed at digital silence (peak under -60 dBFS) for 2 minutes, a tray notice says so.
+- **Clear notices** when ffmpeg is missing or too old (no `gfxcapture`), when audio recording stops, and when video capture fails 3 times.
+- **Logs for testers:** tray menu, then Logs: *Save logs to Desktop* (zip of log.txt, log.old.txt, settings.json), *Open log file*, *Open log folder*, *Open buffer folder*. The log rotates at 2 MB.
+- **Portable release:** one self-contained exe (83 MB, .NET inside) on GitHub Releases. ffmpeg is installed separately (`winget install Gyan.FFmpeg`) for now; bundling an LGPL build is still to do.
+
 ## How it works
 
 ```
