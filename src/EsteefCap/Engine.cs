@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace EsteefCap;
+
+/// <summary>
+/// Runs the rolling buffer: one audio ffmpeg for the whole session (tracks can change source underneath),
+/// one video ffmpeg per captured window (restarted when the game changes), chunks pruned past the buffer
+/// length, and the save / tap / extend logic. Video and audio are separate so a still or minimized game
+/// only pauses the picture, never the voice chat or mic.
+/// </summary>
+public sealed class Engine : IDisposable
+{
+    static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer.exe", "EsteefCap.exe", "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "brave.exe", "vlc.exe",
+        "mpc-hc64.exe", "mpv.exe", "obs64.exe", "Discord.exe", "Spotify.exe", "steamwebhelper.exe", "steam.exe",
+        "ApplicationFrameHost.exe", "TextInputHost.exe", "SearchHost.exe", "ShellExperienceHost.exe", "StartMenuExperienceHost.exe",
+        "LockApp.exe", "Teams.exe", "ms-teams.exe", "Zoom.exe", "Photos.exe", "Video.UI.exe",
+    };
+
+    public AppSettings S { get; }
+    readonly ChunkIndex _index = new();
+    readonly ClipSaver _saver;
+    readonly List<AudioTrack> _tracks = new();
+    AudioTrack? _gameTrack, _voiceTrack;
+    ChunkRecorder? _audioRec, _videoRec;
+    WindowInfo? _target;
+    int _session, _voicePid = -1;
+    Timer? _tick;
+    DateTime _lastVoiceCheck, _lastVideoStart;
+    bool _paused;
+    string _ffmpeg = "ffmpeg";
+
+    public event Action<string>? StatusChanged;
+    public event Action<ClipResult>? ClipFinished;
+    public string Status { get; private set; } = "Starting";
+    public string? CurrentGame => _target == null ? null : GameName(_target);
+
+    public Engine(AppSettings s)
+    {
+        S = s;
+        _saver = new ClipSaver(_index, () => _ffmpeg);
+        Sounds.Volume = s.Volume; Sounds.Speak = s.SpeakLength;
+    }
+
+    public static string ResolveFfmpeg(AppSettings s)
+    {
+        if (!string.IsNullOrWhiteSpace(s.FfmpegPath) && File.Exists(s.FfmpegPath)) return s.FfmpegPath;
+        var bundled = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
+        return File.Exists(bundled) ? bundled : "ffmpeg";
+    }
+
+    public void Start()
+    {
+        Clock.Reset();
+        _ffmpeg = ResolveFfmpeg(S);
+        Directory.CreateDirectory(S.BufferFolder);
+        foreach (var f in Directory.EnumerateFiles(S.BufferFolder))
+            if (f.EndsWith(".ts") || f.EndsWith(".csv")) { try { File.Delete(f); } catch { } }
+        Log.Write($"engine start: buffer {S.BufferSeconds}s in {S.BufferFolder}, ffmpeg {_ffmpeg}");
+
+        if (S.GameTrack) _tracks.Add(_gameTrack = new AudioTrack("game"));
+        if (S.VoiceTrack) _tracks.Add(_voiceTrack = new AudioTrack("voice"));
+        AudioTrack? mic = null, mix = null;
+        if (S.MicTrack) _tracks.Add(mic = new AudioTrack("mic"));
+        if (S.MixTrack) _tracks.Add(mix = new AudioTrack("mix"));
+        foreach (var t in _tracks) t.Start();
+        if (mic != null) _ = mic.SetMicAsync(S.MicName);
+        if (mix != null) _ = mix.SetSystemMixAsync();
+        if (_tracks.Count > 0)
+            _audioRec = new ChunkRecorder(_ffmpeg, ChunkRecorder.AudioArgs(_tracks), "a", 0, S.BufferFolder, _index, "audio");
+
+        _tick = new Timer(_ => Tick(), null, 200, 1000);
+    }
+
+    public bool Paused
+    {
+        get => _paused;
+        set { _paused = value; if (value) ClearTarget("Paused"); }
+    }
+
+    readonly object _tickGate = new();
+    void Tick()
+    {
+        if (!Monitor.TryEnter(_tickGate)) return;
+        try
+        {
+            _index.Prune(Clock.Now - S.BufferSeconds - 2, _saver.IsHeld);
+
+            if (_voiceTrack != null && DateTime.UtcNow - _lastVoiceCheck > TimeSpan.FromSeconds(5))
+            {
+                _lastVoiceCheck = DateTime.UtcNow;
+                int pid = Native.RootPidOf(S.VoiceApp);
+                if (pid != _voicePid) { _voicePid = pid; _ = _voiceTrack.SetProcessAsync(pid, S.VoiceApp); }
+            }
+
+            if (_audioRec != null && !_audioRec.Running)
+                Log.Write("audio ffmpeg stopped; audio tracks will be missing until restart");
+
+            if (_paused) return;
+            var want = PickTarget();
+            if (want != null && (_target == null || want.Hwnd != _target.Hwnd)) { SwitchTo(want); return; }
+            if (_target == null) { SetStatus("Waiting for a game"); return; }
+            var now = Native.Describe(_target.Hwnd);
+            if (now == null) { ClearTarget("Waiting for a game"); return; }
+            bool resized = Math.Abs(now.Width - _target.Width) > 1 || Math.Abs(now.Height - _target.Height) > 1;
+            bool died = _videoRec == null || !_videoRec.Running;
+            if ((resized && now.Width > 0 && now.Height > 0) || (died && DateTime.UtcNow - _lastVideoStart > TimeSpan.FromSeconds(5)))
+            {
+                if (died) Log.Write($"video stopped ({_videoRec?.LastErrors()}); restarting");
+                SwitchTo(now);
+            }
+        }
+        catch (Exception e) { Log.Write($"tick: {e}"); }
+        finally { Monitor.Exit(_tickGate); }
+    }
+
+    WindowInfo? PickTarget()
+    {
+        if (S.CaptureMode == "pinned")
+            return string.IsNullOrWhiteSpace(S.PinnedExe) ? null
+                : Native.Windows().Where(w => string.Equals(w.Exe, S.PinnedExe, StringComparison.OrdinalIgnoreCase))
+                                  .OrderByDescending(w => w.Width * w.Height).FirstOrDefault();
+        var fg = Native.Describe(Native.GetForegroundWindow());
+        if (fg == null || fg.Width < 320 || fg.Height < 200 || NotGames.Contains(fg.Exe)) return null;
+        if (S.Games.Any(g => string.Equals(g, fg.Exe, StringComparison.OrdinalIgnoreCase))) return fg;
+        if (S.AutoDetectFullscreen && Native.CoversMonitor(fg.Hwnd)) return fg;
+        return null;
+    }
+
+    void SwitchTo(WindowInfo w)
+    {
+        _videoRec?.Dispose();
+        _session++;
+        _target = w;
+        _lastVideoStart = DateTime.UtcNow;
+        _videoRec = new ChunkRecorder(_ffmpeg, ChunkRecorder.VideoArgs(S, w.Hwnd), "v", _session, S.BufferFolder, _index,
+                                      $"video {w.Exe} {w.Width}x{w.Height}");
+        if (_gameTrack != null) _ = _gameTrack.SetProcessAsync(w.Pid, w.Exe);
+        SetStatus($"Recording {GameName(w)}");
+    }
+
+    void ClearTarget(string status)
+    {
+        _videoRec?.Dispose(); _videoRec = null; _target = null;
+        if (_gameTrack != null) _ = _gameTrack.SetProcessAsync(0, "");
+        SetStatus(status);
+    }
+
+    void SetStatus(string s)
+    {
+        if (s == Status) return;
+        Status = s; Log.Write($"status: {s}");
+        StatusChanged?.Invoke(s);
+    }
+
+    static string TrackTitle(string name) => name switch
+    {
+        "game" => "Game", "voice" => "Voice chat", "mic" => "Microphone", "mix" => "Everything", _ => name,
+    };
+
+    public static string GameName(WindowInfo w)
+    {
+        string name = string.IsNullOrWhiteSpace(w.Title) ? Path.GetFileNameWithoutExtension(w.Exe) : w.Title;
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
+        name = string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return name.Length > 60 ? name[..60].Trim() : name;
+    }
+
+    // ---------------- clips ----------------
+
+    public sealed class LastClip { public string Path = ""; public double End, Seconds; public DateTime SavedAt; public string Game = ""; }
+    LastClip? _last;
+
+    string ClipPath(string game, double seconds)
+    {
+        string folder = S.PerGameFolders ? Path.Combine(S.ClipFolder, game) : S.ClipFolder;
+        return Path.Combine(folder, $"{game}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}_{(int)Math.Round(seconds)}s.mp4");
+    }
+
+    /// <summary>Saves the last <paramref name="seconds"/> before <paramref name="end"/> (seconds on the shared clock).</summary>
+    public async Task<ClipResult> SaveAsync(double end, double seconds, LastClip? replacing = null)
+    {
+        string game = replacing?.Game ?? CurrentGame ?? "Clip";
+        seconds = Math.Min(seconds, S.BufferSeconds);
+        string path = ClipPath(game, seconds);
+        var r = await _saver.SaveAsync(end, seconds, path, S.BufferFolder, _audioRec != null ? _tracks.Select(t => TrackTitle(t.Name)).ToList() : new List<string>());
+        if (r.Ok)
+        {
+            // Name the file by what it holds (less than asked when the game just started or the buffer is shorter).
+            int got = (int)Math.Round(r.Seconds), asked = (int)Math.Round(seconds);
+            if (got < asked - 1)
+            {
+                string renamed = r.Path.Replace($"_{asked}s.mp4", $"_{got}s.mp4");
+                try { File.Move(r.Path, renamed, true); r = r with { Path = renamed }; } catch { }
+                seconds = r.Seconds;
+            }
+            if (replacing != null && replacing.Path != r.Path) { try { File.Delete(replacing.Path); } catch { } }
+            _last = new LastClip { Path = r.Path, End = end, Seconds = seconds, SavedAt = DateTime.UtcNow, Game = game };
+            Sounds.SavedWithLength(seconds);
+            Log.Write($"saved {r.Path} ({r.Seconds:F1} s, asked {seconds} s)");
+        }
+        else { Sounds.Error(); Log.Write($"save failed: {r.Message}"); }
+        ClipFinished?.Invoke(r);
+        return r;
+    }
+
+    /// <summary>Fixed-length key: save right away.</summary>
+    public void FixedPressed(int seconds)
+    {
+        double now = Clock.Now;
+        Sounds.Tick();
+        _ = SaveAsync(now, seconds);
+    }
+
+    // Tap key: the first tap is the anchor (the clip ends there); each tap inside the window adds one increment.
+    readonly object _tapGate = new();
+    int _taps; double _tapAnchor; Timer? _tapTimer;
+    public void TapPressed()
+    {
+        lock (_tapGate)
+        {
+            if (_taps == 0) _tapAnchor = Clock.Now;
+            _taps++;
+            if (_taps * S.TapIncrementSeconds >= S.BufferSeconds) Sounds.Maxed(); else Sounds.Tick();
+            _tapTimer ??= new Timer(_ => TapDone());
+            _tapTimer.Change(S.TapWindowMs, Timeout.Infinite);
+        }
+    }
+    void TapDone()
+    {
+        int n; double anchor;
+        lock (_tapGate) { n = _taps; anchor = _tapAnchor; _taps = 0; }
+        if (n > 0) _ = SaveAsync(anchor, Math.Min(n * S.TapIncrementSeconds, S.BufferSeconds));
+    }
+
+    // Extend key: within the extend window after a save, each press makes the last clip one increment longer (same end).
+    int _extends; Timer? _extendTimer;
+    public void ExtendPressed()
+    {
+        lock (_tapGate)
+        {
+            if (_last == null || DateTime.UtcNow - _last.SavedAt > TimeSpan.FromSeconds(S.ExtendWindowSeconds)) { Sounds.Error(); return; }
+            _extends++;
+            if (_last.Seconds + _extends * S.TapIncrementSeconds >= S.BufferSeconds) Sounds.Maxed(); else Sounds.Tick();
+            _extendTimer ??= new Timer(_ => ExtendDone());
+            _extendTimer.Change(S.TapWindowMs, Timeout.Infinite);
+        }
+    }
+    void ExtendDone()
+    {
+        int n; LastClip? last;
+        lock (_tapGate) { n = _extends; _extends = 0; last = _last; }
+        if (n == 0 || last == null) return;
+        double want = Math.Min(last.Seconds + n * S.TapIncrementSeconds, S.BufferSeconds);
+        if (last.End - want < _index.Oldest - 1 && last.End - last.Seconds <= _index.Oldest + 1) { Sounds.Error(); return; }
+        _ = SaveAsync(last.End, want, last);
+    }
+
+    public void Dispose()
+    {
+        _tick?.Dispose(); _tapTimer?.Dispose(); _extendTimer?.Dispose();
+        _videoRec?.Dispose();
+        _audioRec?.Dispose();
+        foreach (var t in _tracks) t.Dispose();
+        Log.Write("engine stopped");
+    }
+}

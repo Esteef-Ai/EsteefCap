@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+
+namespace EsteefCap;
+
+public sealed class FixedKey
+{
+    public string Key { get; set; } = "";
+    public int Seconds { get; set; }
+}
+
+/// <summary>Everything the admin panel edits. Stored as JSON in the data folder.</summary>
+public sealed class AppSettings
+{
+    // Capture
+    public string CaptureMode { get; set; } = "follow";          // follow | pinned
+    public string PinnedExe { get; set; } = "";
+    public List<string> Games { get; set; } = new();             // exe names that count as games
+    public bool AutoDetectFullscreen { get; set; } = true;       // a window covering its whole monitor counts as a game
+    public int Fps { get; set; } = 60;
+    public string Encoder { get; set; } = "h264_nvenc";          // h264_nvenc | hevc_nvenc | av1_nvenc
+    public int BitrateMbps { get; set; } = 40;
+    public string FfmpegPath { get; set; } = "";                  // empty = ffmpeg\ffmpeg.exe next to the app, then PATH
+
+    // Buffer and output
+    public int BufferSeconds { get; set; } = 600;
+    public string BufferFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EsteefCap", "buffer");
+    public string ClipFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "EsteefCap");
+    public bool PerGameFolders { get; set; } = true;
+
+    // Audio tracks
+    public bool GameTrack { get; set; } = true;
+    public bool VoiceTrack { get; set; } = true;
+    public string VoiceApp { get; set; } = "Discord.exe";
+    public bool MicTrack { get; set; } = true;
+    public string MicName { get; set; } = "";                     // empty = Windows default mic
+    public bool MixTrack { get; set; } = false;
+
+    // Hotkeys
+    public List<FixedKey> FixedKeys { get; set; } = new()
+    {
+        new FixedKey { Key = "Ctrl+F10", Seconds = 60 },
+        new FixedKey { Key = "Ctrl+F11", Seconds = 300 },
+    };
+    public string TapKey { get; set; } = "Ctrl+F9";
+    public int TapIncrementSeconds { get; set; } = 15;
+    public int TapWindowMs { get; set; } = 400;
+    public string ExtendKey { get; set; } = "Ctrl+F12";
+    public int ExtendWindowSeconds { get; set; } = 30;
+
+    // Feedback
+    public int Volume { get; set; } = 70;
+    public bool SpeakLength { get; set; } = true;
+
+    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static string DataFolder { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "EsteefCap");
+    static string FilePath => Path.Combine(DataFolder, "settings.json");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+        }
+        catch (Exception e) { Log.Write($"settings: could not read ({e.Message}), using defaults"); }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(DataFolder);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+    }
+
+    public AppSettings Clone() => JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(this))!;
+}
+
+/// <summary>The shared clock. Every timestamp (video, audio, hotkey presses) is seconds since T0.</summary>
+public static class Clock
+{
+    public static long T0Unix { get; private set; }               // microseconds since the unix epoch
+    public static void Reset() => T0Unix = UnixUs();
+    public static long UnixUs() => (DateTime.UtcNow - DateTime.UnixEpoch).Ticks / 10;
+    public static double Now => (UnixUs() - T0Unix) / 1e6;
+}
+
+public static class Log
+{
+    static readonly object Gate = new();
+    public static void Write(string msg)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                Directory.CreateDirectory(AppSettings.DataFolder);
+                File.AppendAllText(Path.Combine(AppSettings.DataFolder, "log.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {msg}{Environment.NewLine}");
+            }
+        }
+        catch { }
+    }
+}

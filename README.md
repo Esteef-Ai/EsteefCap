@@ -4,13 +4,41 @@
 
 EsteefCap records your game window into a rolling buffer and saves what *already happened*:
 
-- **Fixed keys:** set up as many as you want, for example F9 = last 15 s, F10 = last 60 s, F11 = last 5 min.
-- **Tap key:** one tap = 15 s, two taps = 30 s, three = 45 s… up to your buffer length. The clip ends at your first tap, so the time you spend tapping is never lost.
-- **Extend key:** saved too little? Press it right after a save, and the last clip gets longer backwards.
-- **Separate audio tracks:** game, voice chat and mic are kept apart, so you can mute yourself after the fact.
-- **No overlay:** you hear a tick per tap, then a chime (optionally a voice says the length). Nothing is drawn over or injected into the game.
+- **Tap key** (default **Ctrl+F9**): one tap = 15 s, two taps = 30 s, three = 45 s… up to your buffer length. The clip ends at your **first** tap, so the time you spend tapping is never lost.
+- **Fixed keys** (defaults **Ctrl+F10** = last 60 s, **Ctrl+F11** = last 5 min). Add as many as you like.
+- **Extend key** (default **Ctrl+F12**): saved too little? Press it within 30 s of a save, and the last clip gets one step longer *backwards*. Its end stays the same and the file is replaced.
+- **Separate audio tracks:** game, voice chat (Discord by default) and mic, each its own track, so you can mute yourself afterwards.
+- **No overlay:** you hear a tick per key press, then a chime (and optionally the length, spoken). Nothing is drawn over or injected into the game. Capture uses Windows Graphics Capture; hotkeys use `RegisterHotKey`.
 - **NVIDIA NVENC** hardware encoding (H.264 / HEVC / AV1). Support for AMD is planned.
 
-> Status: **design stage.** See [DESIGN.md](DESIGN.md) for the architecture and the phase plan.
+## Status
 
-Windows 10 2004+ / Windows 11.
+**Phase 1 (first working app), November 2026.** Tested on Windows 11 with an RTX 5070 Ti:
+
+| Check | Result |
+|---|---|
+| Sound vs picture in saved clips | +4 to +14 ms (under one frame at 60 fps) |
+| Tap clip ends at the first tap | within 31–34 ms |
+| Save time | 1–1.5 s for a 10–25 s clip; a 10 min clip remuxes in about 1.4 s |
+| Real game (Civilization VII, 2560×1440) | game still at 237–252 FPS while recording, NVENC 15% |
+
+Design and measurements: [DESIGN.md](DESIGN.md), [spike/RESULTS.md](spike/RESULTS.md).
+
+## Run it
+
+Needs Windows 10 2004+ / 11, an NVIDIA GPU, the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) and ffmpeg 8.x (put `ffmpeg.exe` and `ffprobe.exe` in an `ffmpeg` folder next to `EsteefCap.exe`, or on PATH).
+
+```
+dotnet publish src/EsteefCap -c Release -r win-x64 --self-contained false -o release/EsteefCap
+release\EsteefCap\EsteefCap.exe
+```
+
+EsteefCap lives in the system tray. The first start opens the settings window. Double-click the tray icon to open it again.
+
+- Games that run **full screen** are picked up automatically. Games in a **window** must be added once under *Capture → Games*.
+- The buffer is cleared whenever you save settings.
+- Settings and a log are in `%APPDATA%\EsteefCap`. The buffer defaults to `%LOCALAPPDATA%\EsteefCap\buffer`; keep it on an SSD.
+
+## Test without playing
+
+`EsteefCap.exe --selftest --data <folder> --exe <program.exe>` records a window, makes a fixed clip, a tap clip and an extended clip, and writes `<folder>\selftest.txt`. With `spike\SyncTarget` as the window, `python spike/measure.py <clip>` measures sync.

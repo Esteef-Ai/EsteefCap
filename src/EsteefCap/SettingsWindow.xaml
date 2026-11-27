@@ -1,0 +1,190 @@
+<Window x:Class="EsteefCap.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="EsteefCap settings" Width="760" Height="700" MinWidth="620" MinHeight="520"
+        Background="{StaticResource Bg}" WindowStartupLocation="CenterScreen">
+    <Grid Background="{StaticResource Bg}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="22,14">
+            <Grid>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="EsteefCap" FontSize="22" FontWeight="SemiBold"/>
+                        <TextBlock Text="  by Esteef.Ai" FontSize="13" Foreground="{StaticResource Brass}" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                    </StackPanel>
+                    <TextBlock x:Name="StatusText" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/>
+                </StackPanel>
+                <Button Content="Open clips folder" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OpenClips_Click"/>
+            </Grid>
+        </Border>
+
+        <TabControl Grid.Row="1" BorderThickness="0">
+            <!-- ================= HOTKEYS ================= -->
+            <TabItem Header="Hotkeys">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,10,10">
+                        <TextBlock x:Name="HotkeyProblemsText" Foreground="{StaticResource Rust}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,10,0,0"/>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Tap key"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Each tap adds time. The clip ends at your first tap, so the time spent tapping is never lost. Click a key box and press the keys you want; Backspace clears it."/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="Key"/>
+                            <TextBox x:Name="TapKeyBox" Grid.Column="1" Width="200" HorizontalAlignment="Left" Tag="key"/>
+                            <TextBlock Grid.Row="1" Text="Each tap adds (seconds)"/>
+                            <TextBox x:Name="TapIncBox" Grid.Row="1" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
+                            <TextBlock Grid.Row="2" Text="Taps count together within (ms)"/>
+                            <TextBox x:Name="TapWindowBox" Grid.Row="2" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
+                        </Grid>
+                        <TextBlock x:Name="TapExample" Style="{StaticResource Hint}"/>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Fixed-length keys"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="One press saves that many seconds."/>
+                        <StackPanel x:Name="FixedPanel"/>
+                        <Button Content="Add a key" HorizontalAlignment="Left" Click="AddFixed_Click" Margin="0,6,0,0"/>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Extend key"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Saved too little? Press this shortly after a save: each press makes the last clip one tap-step longer, backwards. Its end stays the same and the file is replaced."/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="Key"/>
+                            <TextBox x:Name="ExtendKeyBox" Grid.Column="1" Width="200" HorizontalAlignment="Left" Tag="key"/>
+                            <TextBlock Grid.Row="1" Text="Works for (seconds after a save)"/>
+                            <TextBox x:Name="ExtendWindowBox" Grid.Row="1" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ================= CAPTURE ================= -->
+            <TabItem Header="Capture">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,10,10">
+                        <TextBlock Style="{StaticResource Head}" Text="Which window"/>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="FollowRadio" Content="Follow the game I'm playing" GroupName="mode"/>
+                            <RadioButton x:Name="PinnedRadio" Content="Always this program:" GroupName="mode"/>
+                            <ComboBox x:Name="PinnedCombo" Width="230" IsEditable="False"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Hint}" Text="Follow: EsteefCap records the window in front when it is a game from the list below, or (if ticked) any program covering the whole screen. Browsers, video players and chat apps are never picked."/>
+                        <CheckBox x:Name="AutoDetectCheck" Content="Treat any full-screen program as a game"/>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Games"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Games that run in a window (not full screen) must be listed here. Start the game, then pick it from the running programs."/>
+                        <ListBox x:Name="GamesList" Height="110" Background="{StaticResource Field}" Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Line}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <ComboBox x:Name="RunningCombo" Width="260" Margin="0,2,8,2"/>
+                            <Button Content="Add" Click="AddGame_Click"/>
+                            <Button Content="Refresh list" Click="RefreshRunning_Click"/>
+                            <Button Content="Remove selected" Click="RemoveGame_Click"/>
+                        </StackPanel>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Video"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="Frames per second"/>
+                            <ComboBox x:Name="FpsCombo" Grid.Column="1" Width="120" HorizontalAlignment="Left"/>
+                            <TextBlock Grid.Row="1" Text="Encoder (NVIDIA)"/>
+                            <ComboBox x:Name="EncoderCombo" Grid.Row="1" Grid.Column="1" Width="260" HorizontalAlignment="Left"/>
+                            <TextBlock Grid.Row="2" Text="Quality (Mbps)"/>
+                            <TextBox x:Name="BitrateBox" Grid.Row="2" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource Hint}" Text="40 Mbps suits 1440p60. Use about 25 for 1080p60 and 80 for 4K60. AV1 needs an RTX 40 card or newer."/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ================= AUDIO ================= -->
+            <TabItem Header="Audio">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,10,10">
+                        <TextBlock Style="{StaticResource Head}" Text="Separate audio tracks"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Each source is its own track in the clip, so you can mute your mic or the chat afterwards in any editor."/>
+                        <CheckBox x:Name="GameTrackCheck" Content="Game sound (only the game, nothing else)"/>
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox x:Name="VoiceTrackCheck" Content="Voice chat app:" Margin="0,4,10,4"/>
+                            <TextBox x:Name="VoiceAppBox" Width="200"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox x:Name="MicTrackCheck" Content="Microphone:" Margin="0,4,10,4"/>
+                            <ComboBox x:Name="MicCombo" Width="360"/>
+                        </StackPanel>
+                        <TextBlock x:Name="MicHint" Style="{StaticResource Hint}" Margin="104,0,0,6"/>
+                        <CheckBox x:Name="MixTrackCheck" Content="Also a track with everything you hear (full mix)"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ================= STORAGE ================= -->
+            <TabItem Header="Buffer &amp; clips">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,10,10">
+                        <TextBlock Style="{StaticResource Head}" Text="Rolling buffer"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Keep the last" Margin="0,0,8,0"/>
+                            <TextBox x:Name="BufferMinutesBox" Width="60"/>
+                            <TextBlock Text="minutes" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="EstimateText" Style="{StaticResource Hint}"/>
+                        <TextBlock Text="Buffer folder"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Browse…" Click="BrowseBuffer_Click" Margin="8,2,0,2"/>
+                            <TextBox x:Name="BufferFolderBox"/>
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Hint}" Text="The buffer writes all the time. Put it on an SSD, not a hard drive."/>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Saved clips"/>
+                        <TextBlock Text="Clips folder"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Browse…" Click="BrowseClips_Click" Margin="8,2,0,2"/>
+                            <TextBox x:Name="ClipFolderBox"/>
+                        </DockPanel>
+                        <CheckBox x:Name="PerGameCheck" Content="A subfolder for each game"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Files are named Game_date_time_length.mp4."/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ================= FEEDBACK ================= -->
+            <TabItem Header="Sounds">
+                <StackPanel Margin="0,0,10,10">
+                    <TextBlock Style="{StaticResource Head}" Text="Sounds"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="EsteefCap never draws over your game (some anticheat flags overlays). A tick means a key press counted, a chime means the clip is saved, three beeps mean the buffer limit, a low tone means it could not save."/>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Volume" Width="80"/>
+                        <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Width="260" TickFrequency="10" IsSnapToTickEnabled="False"/>
+                        <TextBlock x:Name="VolumeText" Margin="10,0,0,0" Width="40"/>
+                    </StackPanel>
+                    <CheckBox x:Name="SpeakCheck" Content="Say the clip length after saving (&quot;forty-five seconds&quot;)"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="Tick" Click="TestTick_Click"/>
+                        <Button Content="Saved" Click="TestSaved_Click"/>
+                        <Button Content="Limit" Click="TestMaxed_Click"/>
+                        <Button Content="Error" Click="TestError_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </TabItem>
+        </TabControl>
+
+        <!-- Footer -->
+        <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="22,12">
+            <Grid>
+                <TextBlock x:Name="FooterText" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,220,0"
+                           Text="Saving restarts recording, which clears the buffer."/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Cancel" Click="Cancel_Click"/>
+                    <Button Content="Save" Style="{StaticResource Primary}" Click="Save_Click" Margin="0,2,0,2"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

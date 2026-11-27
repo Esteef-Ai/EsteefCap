@@ -21,6 +21,13 @@ Feedback is **sound only**. There is no overlay, because some anticheat systems 
 | Overlay | **None.** Confirmation comes from sounds and an optional spoken length |
 | Name | EsteefCap |
 
+## Phase 1 changes to the design (2026-11-27)
+- **Video and audio are two ffmpeg processes**, each writing its own 1 s chunks on the shared clock, plus a CSV list (`-segment_list`). A still or minimized game only pauses the picture (`gfxcapture` sends no frames then); voice chat and mic keep recording. The audio ffmpeg runs for the whole session; the video ffmpeg restarts when the game window changes.
+- **Audio sources swap underneath a running track** (new game, Discord restarted) without restarting the pipe or ffmpeg.
+- **Saves cut on the input side:** video `-t <length>` (the joined video starts on a keyframe), audio `-ss <gap>` (ffmpeg shifts that input by exactly the gap) and `-itsoffset -1024/48000` for AAC's priming samples, which MPEG-TS doesn't record. Output `-ss/-to` with `-copyts` does not cut stream-copied data at absolute times.
+- The segment list gives a capture's first chunk a start of 0, so saves skip that chunk. Audio is pruned 2 s later than video, and saves take one extra audio chunk at the start, because the tracks interleave slightly out of step.
+- Clips are named by what they hold (`_6s` when only 6 s existed) and carry track names (Game, Voice chat, Microphone, Everything).
+
 ## How it works
 
 ```
@@ -120,7 +127,7 @@ Settings are stored in `%APPDATA%\EsteefCap\settings.json`.
 | Phase | What | Done when |
 |---|---|---|
 | 0 — Spike (mostly done 2026-11-19) | Script-level proof: gfxcapture + NVENC writing 1 s chunks, process-loopback audio through pipes, a lossless concat save | A 60 s clip from a real game plays with audio in sync (drift < 1 frame over 10 min), and a save takes < 1 s |
-| 1 — MVP | Tray app; fixed, tap and extend hotkeys; all sounds; separate audio tracks; follow-game window; settings window; per-game folders | Every hotkey type works in-game with the expected length, no overlay, settings survive a restart |
+| 1 — MVP (built 2026-11-27, `src/EsteefCap`) | Tray app; fixed, tap and extend hotkeys; all sounds; separate audio tracks; follow-game window; settings window; per-game folders | Self-test passes: sync +4..+14 ms, tap clip ends within 34 ms of the first tap, extend replaces the clip, game switch and pruning work. Not yet used by the owner in a real session |
 | 2 — Library | Clip browser with thumbnails, quick trim, rename, delete to the Recycle Bin, open in Explorer | |
 | 3 — More hardware | AMD AMF, Intel QSV, controller hotkeys (XInput) | |
 | 4 — Extras | Highlight reel from several clips, optional auto-upload, replay markers | |
