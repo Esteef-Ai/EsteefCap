@@ -1,5 +1,5 @@
 // EsteefCap phase 0: a precise A/V sync reference.
-// Plays a 1 kHz beep for 0.1 s at the start of every second, and flashes a white box
+// Plays a quiet (-34 dB) 1 kHz beep for 0.1 s at the start of every second, and flashes a white box
 // (top-left 320x320) exactly while the sound card reports playing a beep. The picture
 // follows the device's own play position, so its relationship to the sound is fixed
 // (up to one screen refresh), unlike ffplay, which lets the two wander by up to 100 ms.
@@ -103,7 +103,7 @@ sealed class BeepSource : IWaveProvider
         for (int i = 0; i + 1 < f.Length; i += 2, n++)
         {
             long s = n % Rate;
-            float v = s < Rate / 10 ? 0.5f * MathF.Sin(2 * MathF.PI * 1000 * n / Rate) : 0f;
+            float v = s < Rate / 10 ? 0.02f * MathF.Sin(2 * MathF.PI * 1000 * n / Rate) : 0f;
             f[i] = v; f[i + 1] = v;
         }
         return count;

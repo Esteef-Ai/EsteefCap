@@ -1,6 +1,6 @@
 # Testing EsteefCap
 
-Thanks for testing. This is an early build (0.1.1): it works on the developer's PC, and your PC is the real test.
+Thanks for testing. This is an early build (0.1.2): it works on the developer's PC, and your PC is the real test.
 
 ## What you need
 
@@ -10,7 +10,7 @@ Thanks for testing. This is an early build (0.1.1): it works on the developer's 
 
 ## Install
 
-1. Download **`EsteefCap-0.1.1-portable.zip`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases) (143 MB).
+1. Download **`EsteefCap-0.1.2-portable.zip`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases) (143 MB).
 2. Unzip it anywhere, for example to your Desktop. You get an `EsteefCap` folder: **keep it together**, because `EsteefCap.exe` needs the `ffmpeg` folder beside it. Double-click `EsteefCap.exe`.
 3. Windows may say *"Windows protected your PC"* because the exe isn't signed yet. Click **More info**, then **Run anyway**.
 4. EsteefCap sits in the **system tray** (the icons by the clock; you may need to click the `^` arrow). The first start opens the settings window.
@@ -59,7 +59,7 @@ Other things under **right-click tray icon, then Logs**:
 | Open log folder | `%APPDATA%\EsteefCap` (log, older log, settings) |
 | Open buffer folder | The rolling recording (deleted and refilled all the time) |
 
-## Known limits in 0.1.1
+## Known limits in 0.1.2
 
 - NVIDIA only.
 - If a game is **minimized**, the video pauses (voice chat and mic keep recording).

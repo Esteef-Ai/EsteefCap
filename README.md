@@ -17,7 +17,7 @@ EsteefCap records your game window into a rolling buffer and saves what *already
 
 | Check | Result |
 |---|---|
-| Sound vs picture in saved clips | +4 to +14 ms (under one frame at 60 fps) |
+| Sound vs picture in saved clips | +4 to +17 ms (under one frame at 60 fps), also in long sessions since 0.1.2 |
 | Tap clip ends at the first tap | within 31–34 ms |
 | Save time | 1–1.5 s for a 10–25 s clip; a 10 min clip remuxes in about 1.4 s |
 | Real game (Civilization VII, 2560×1440) | game still at 237–252 FPS while recording, NVENC 15% |

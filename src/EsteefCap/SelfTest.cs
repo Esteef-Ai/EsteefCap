@@ -35,6 +35,8 @@ public static class SelfTest
                 BufferSeconds = int.Parse(Arg(args, "--buffer", "120")), TapIncrementSeconds = int.Parse(Arg(args, "--inc", "5")),
                 VoiceTrack = false, MicTrack = args.Contains("--mic"), MicName = Arg(args, "--mic", ""),
                 SpeakLength = false, Volume = 25,
+                TestVideoSkewPpm = double.Parse(Arg(args, "--skew-ppm", "0"), System.Globalization.CultureInfo.InvariantCulture),
+                TestLegacyVideoClock = args.Contains("--legacy-clock"),
             };
             int record = int.Parse(Arg(args, "--record", "25")), fixedS = int.Parse(Arg(args, "--fixed", "10"));
             int taps = int.Parse(Arg(args, "--taps", "3")), extends = int.Parse(Arg(args, "--extends", "2"));
@@ -49,6 +51,24 @@ public static class SelfTest
             while (!e.Status.StartsWith("Recording") && sw.Elapsed.TotalSeconds < 15) await Task.Delay(200);
             Say($"status: {e.Status}");
             if (!e.Status.StartsWith("Recording")) throw new Exception("never started recording");
+
+            // Soak: a long session like a real one; save a short clip every --every seconds for --soak minutes.
+            int soak = int.Parse(Arg(args, "--soak", "0"));
+            if (soak > 0)
+            {
+                int every = int.Parse(Arg(args, "--every", "60"));
+                var end = DateTime.UtcNow.AddMinutes(soak);
+                while (DateTime.UtcNow < end)
+                {
+                    await Task.Delay(every * 1000);
+                    e.FixedPressed(fixedS);
+                    await done.WaitAsync(TimeSpan.FromSeconds(30));
+                    lock (results) Say($"soak t={Clock.Now:F0}s: {(results[^1].Ok ? results[^1].Path : "FAIL " + results[^1].Message)}");
+                }
+                File.WriteAllText(Path.Combine(dir, "selftest.txt"), report.ToString());
+                System.Windows.Application.Current.Dispatcher.Invoke(() => System.Windows.Application.Current.Shutdown());
+                return;
+            }
             await Task.Delay(record * 1000);
 
             // 1. fixed-length key

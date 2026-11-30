@@ -50,6 +50,10 @@ public sealed class AppSettings
     public string ExtendKey { get; set; } = "Ctrl+F12";
     public int ExtendWindowSeconds { get; set; } = 30;
 
+    // Test hooks (never saved): skew the video's capture clock to simulate long-session clock drift fast.
+    [System.Text.Json.Serialization.JsonIgnore] public double TestVideoSkewPpm { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool TestLegacyVideoClock { get; set; }
+
     // Feedback
     public int Volume { get; set; } = 70;
     public bool SpeakLength { get; set; } = true;
@@ -84,7 +88,11 @@ public sealed class AppSettings
 public static class Clock
 {
     public static long T0Unix { get; private set; }               // microseconds since the unix epoch
-    public static void Reset() => T0Unix = UnixUs();
+    static long _t0Qpc;
+    public static void Reset() { _t0Qpc = System.Diagnostics.Stopwatch.GetTimestamp(); T0Unix = UnixUs(); }
+    /// <summary>Wall-clock time elapsed since T0 minus performance-counter time elapsed (ms). Grows with clock drift.</summary>
+    public static double DriftMs => (UnixUs() - T0Unix) / 1000.0
+        - (System.Diagnostics.Stopwatch.GetTimestamp() - _t0Qpc) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     public static long UnixUs() => (DateTime.UtcNow - DateTime.UnixEpoch).Ticks / 10;
     public static double Now => (UnixUs() - T0Unix) / 1e6;
 }

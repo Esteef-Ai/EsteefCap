@@ -34,7 +34,7 @@ public sealed class Engine : IDisposable
     WindowInfo? _target;
     int _session, _voicePid = -1;
     Timer? _tick;
-    DateTime _lastVoiceCheck, _lastVideoStart;
+    DateTime _lastVoiceCheck, _lastVideoStart, _lastDriftLog;
     bool _paused;
     string _ffmpeg = "ffmpeg";
 
@@ -97,6 +97,13 @@ public sealed class Engine : IDisposable
         try
         {
             _index.Prune(Clock.Now - S.BufferSeconds - 2, _saver.IsHeld);
+
+            // Field data: how far Windows' wall clock and the performance counter have drifted apart since start.
+            if (DateTime.UtcNow - _lastDriftLog > TimeSpan.FromMinutes(10))
+            {
+                _lastDriftLog = DateTime.UtcNow;
+                Log.Write($"clock: {Clock.Now / 3600:F2} h since start, wall clock minus performance counter {Clock.DriftMs:+0.0;-0.0} ms");
+            }
 
             if (_voiceTrack != null && DateTime.UtcNow - _lastVoiceCheck > TimeSpan.FromSeconds(5))
             {

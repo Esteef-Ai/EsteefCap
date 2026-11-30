@@ -35,6 +35,16 @@ Feedback is **sound only**. There is no overlay, because some anticheat systems 
 - **Logs for testers:** tray menu, then Logs: *Save logs to Desktop* (zip of log.txt, log.old.txt, settings.json), *Open log file*, *Open log folder*, *Open buffer folder*. The log rotates at 2 MB.
 - **Portable release (0.1.1):** a zip with the self-contained exe (.NET inside) and an **LGPL v3 shared build of ffmpeg 9.0** (BtbN, unmodified) in an `ffmpeg` folder beside it, plus README.txt and THIRD-PARTY-NOTICES.txt. The exact FFmpeg source is attached to the same GitHub release. ffmpeg runs as a separate program and its DLLs can be swapped. EsteefCap no longer uses ffprobe. Built by `packaging/package.py`.
 
+## 0.1.2: one clock for long sessions (2026-11-30)
+A tester's clip, saved after EsteefCap had run for about 50 hours, had the **sound about 0.4 s ahead of the picture**. Cause: video was stamped from Windows' **wall clock** (ffmpeg `RTCTIME`) but kept on QPC spacing by a `min()` anchor that could only move earlier, while audio was placed by **QPC** elapsed since start. Windows keeps correcting the wall clock, so the two drift apart: 2.3 ppm on the tester's PC and **8.4 ppm on the developer's** (measured over 10 minutes), which is about 30 ms an hour.
+
+The fix puts everything on the wall clock:
+- **Audio:** a packet's wall time = wall time now minus the packet's age (QPC, a few ms, so no drift there). The writer is paced by the wall clock too.
+- **Video:** `min(W, C)` where `C` = previous stamp + capture spacing × 1.001. The 0.1% creep makes the stamps keep re-touching the least-delayed frame, so they follow the wall clock in both directions while still rejecting pull delays. A wall-clock jump forward of 2 s or more re-anchors at once.
+- **Log:** `clock: … wall clock minus performance counter …` every 10 minutes.
+
+Verified by injecting 500 ppm of drift into the video clock for 12 minutes (`--selftest --soak 12 --skew-ppm 500`, against SyncTarget): the old anchor (`--legacy-clock`) drifted +99, +186, +285, +372 ms at 3/6/9/12 min; the fix stayed at +14, +13, +17, +11 ms.
+
 ## How it works
 
 ```

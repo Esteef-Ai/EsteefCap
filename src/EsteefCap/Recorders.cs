@@ -132,9 +132,18 @@ public sealed class ChunkRecorder : IDisposable
 
     public static List<string> VideoArgs(AppSettings s, IntPtr hwnd)
     {
-        // Spacing from Windows' capture timestamps; anchored to the least-delayed frame on the shared clock (phase 0).
+        // Video follows the WALL clock (W = when ffmpeg pulled the frame), like the audio and the hotkeys.
+        // C = previous stamp + Windows' capture spacing, run 0.1% fast so it keeps creeping up to W and re-touches
+        // the least-delayed frame: min(W, C) rejects pull delays but still follows the wall clock in both directions
+        // (0.1.1 only ever moved down, so a wall clock running ahead of QPC left video behind: 0.42 s after 50 h).
+        // A wall-clock jump forward of 2 s or more re-anchors at once.
         string w = $"(RTCTIME-{Clock.T0Unix})/(TB*1000000)";
-        string stamp = $"setpts='if(isnan(PREV_OUTPTS),{w},min({w},PREV_OUTPTS+PTS-PREV_INPTS))'";
+        double skew = 1 - s.TestVideoSkewPpm / 1e6;                // 1 outside tests
+        string spacing = $"(PTS-PREV_INPTS)*{skew.ToString("0.#########", System.Globalization.CultureInfo.InvariantCulture)}";
+        string c = $"(PREV_OUTPTS+{spacing}*1.001)";
+        string stamp = s.TestLegacyVideoClock
+            ? $"setpts='if(isnan(PREV_OUTPTS),{w},min({w},PREV_OUTPTS+{spacing}))'"          // 0.1.1 behaviour
+            : $"setpts='if(isnan(PREV_OUTPTS),{w},if(gt({w}-{c},2/TB),{w},min({w},{c})))'";
         string src = $"gfxcapture=hwnd={hwnd.ToInt64()}:max_framerate={s.Fps}:capture_cursor=0:width=-2:height=-2,{stamp}[v]";
         return new List<string>
         {

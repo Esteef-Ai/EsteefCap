@@ -33,7 +33,6 @@ public sealed class AudioTrack : IDisposable
 
     readonly float[] _ring = new float[RingFrames * Ch];
     readonly object _gate = new();
-    readonly long _t0Ticks;                    // QPC (100 ns units) of timeline frame 0 = Clock.T0
     long _nextExpected = -1, _written;
     WasapiRecorder? _rec;
     NamedPipeServerStream? _pipe;
@@ -45,11 +44,15 @@ public sealed class AudioTrack : IDisposable
     {
         Name = name;
         PipeName = $"esteefcap_{name}_{Environment.ProcessId}";
-        long q = Qpc100ns(), u = Clock.UnixUs(), q2 = Qpc100ns();
-        _t0Ticks = (q + q2) / 2 - (u - Clock.T0Unix) * 10;
     }
 
     static long Qpc100ns() => (long)(Stopwatch.GetTimestamp() * (10_000_000.0 / Stopwatch.Frequency));
+
+    // Everything runs on the WALL clock, like the video (ffmpeg's RTCTIME) and the hotkey presses.
+    // 0.1.1 placed audio by QPC elapsed since start while video followed the wall clock; Windows keeps
+    // correcting the wall clock, so the two drifted apart: 0.42 s after a 50-hour session (2.3 ppm).
+    // A packet's wall time = wall now minus its exact age (measured with QPC, so no drift over that short span).
+    static double FrameOfWallUs(long wallUs) => (wallUs - Clock.T0Unix) * (Rate / 1_000_000.0);
 
     /// <summary>Opens the pipe and starts the writer thread. ffmpeg connects to it later.</summary>
     public void Start()
@@ -67,7 +70,7 @@ public sealed class AudioTrack : IDisposable
         while (!_stop)
         {
             Thread.Sleep(5);
-            long target = (long)((Qpc100ns() - _t0Ticks) * (Rate / 10_000_000.0)) - Rate * LatencyMs / 1000;
+            long target = (long)FrameOfWallUs(Clock.UnixUs()) - Rate * LatencyMs / 1000;
             if (target <= _written) continue;
             int n = (int)Math.Min(target - _written, Rate);
             lock (_gate)
@@ -89,7 +92,8 @@ public sealed class AudioTrack : IDisposable
     {
         int frames = buf.Length / (4 * Ch);
         if (frames == 0) return;
-        long idx = (long)Math.Round((qpc - _t0Ticks) * (Rate / 10_000_000.0));
+        long wallUs = Clock.UnixUs() - (Qpc100ns() - qpc) / 10;
+        long idx = (long)Math.Round(FrameOfWallUs(wallUs));
         lock (_gate)
         {
             if (_nextExpected >= 0 && Math.Abs(idx - _nextExpected) <= Rate / 500) idx = _nextExpected;
