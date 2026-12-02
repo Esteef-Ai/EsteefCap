@@ -229,6 +229,10 @@ public static class SelfTest
         {
             var pi = ClipTools.Probe(e.Ffmpeg, last.file);
             Check(pi.AudioTracks == 1 && pi.Seconds > 8, $"posted clip: {pi.Seconds:F1} s, {pi.Width}x{pi.Height}, {pi.AudioTracks} audio track");
+            var psi = new ProcessStartInfo(e.Ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+            psi.ArgumentList.Add("-hide_banner"); psi.ArgumentList.Add("-i"); psi.ArgumentList.Add(last.file);
+            using (var pr = Process.Start(psi)!) { string info = pr.StandardError.ReadToEnd(); pr.WaitForExit();
+                Check(info.Contains("Video: h264"), $"posted clip is H.264 (recording uses {e.Encoder})"); }
         }
         else Check(false, "posted clip could not be extracted");
 
@@ -281,7 +285,8 @@ public static class SelfTest
         {
             BufferFolder = Path.Combine(dir, "buffer"), ClipFolder = Path.Combine(dir, "clips"),
             CaptureMode = "pinned", PinnedExe = Arg(args, "--exe", "SyncTarget.exe"), BufferSeconds = 20,
-            VoiceTrack = false, MicTrack = false, SpeakLength = false, Volume = 20, HighlightSuggestions = false,
+            // The "voice chat app" is SyncTarget itself here, so the Discord audio key has something loud to record.
+            VoiceTrack = true, VoiceApp = Arg(args, "--exe", "SyncTarget.exe"), MicTrack = false, SpeakLength = false, Volume = 20, HighlightSuggestions = false,
             KeepAudioWithoutGame = false, AudioFormat = "tracks",
         };
         using var e = new Engine(s);
@@ -292,20 +297,30 @@ public static class SelfTest
         await Task.Delay(25000);
         string ff = e.Ffmpeg;
         string Desc(string p) { var i = ClipTools.Probe(ff, p); return $"{Path.GetFileName(p)}: {i.Seconds:F1} s, {i.Width}x{i.Height}, {i.AudioTracks} audio [{string.Join(", ", i.TrackNames)}]"; }
+        double MaxDb(string p)
+        {
+            var psi = new ProcessStartInfo(ff) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+            foreach (var x in new[] { "-hide_banner", "-i", p, "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-" }) psi.ArgumentList.Add(x);
+            using var pr = Process.Start(psi)!; string err = pr.StandardError.ReadToEnd(); pr.WaitForExit();
+            var m = System.Text.RegularExpressions.Regex.Match(err, @"max_volume: (-?[\d.]+) dB");
+            return m.Success ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : -999;
+        }
 
         // 1. audio only
         var a1 = await e.SaveAudioAsync(Clock.Now, 10);
         var i1 = a1.Ok ? ClipTools.Probe(ff, a1.Path) : null;
-        Check(a1.Ok && a1.Path.EndsWith(".m4a") && i1!.Width == 0 && i1.AudioTracks == 1 && Math.Abs(i1.Seconds - 10) < 0.6, "audio key, tracks: " + (a1.Ok ? Desc(a1.Path) : a1.Message));
+        Check(a1.Ok && a1.Path.EndsWith(".m4a") && i1!.Width == 0 && i1.AudioTracks == 1 && i1.TrackNames[0].EndsWith("voice chat") && Math.Abs(i1.Seconds - 10) < 0.6,
+              "Discord audio key, .m4a, voice chat only: " + (a1.Ok ? Desc(a1.Path) : a1.Message));
+        if (a1.Ok) Check(MaxDb(a1.Path) > -45, $"Discord audio key is not silent: max {MaxDb(a1.Path):F1} dB");
         s.AudioFormat = "mixed";
         var a2 = await e.SaveAudioAsync(Clock.Now, 10);
         var i2 = a2.Ok ? ClipTools.Probe(ff, a2.Path) : null;
-        Check(a2.Ok && a2.Path.EndsWith(".mp3") && i2!.AudioTracks == 1 && Math.Abs(i2.Seconds - 10) < 0.6, "audio key, mixed: " + (a2.Ok ? Desc(a2.Path) : a2.Message));
+        Check(a2.Ok && a2.Path.EndsWith(".mp3") && i2!.AudioTracks == 1 && Math.Abs(i2.Seconds - 10) < 0.6 && MaxDb(a2.Path) > -45, "Discord audio key, .mp3: " + (a2.Ok ? Desc(a2.Path) : a2.Message));
         // 2. export the sound of a clip
         var c = await e.SaveAsync(Clock.Now, 10);
         var x1 = ClipTools.ExportAudio(ff, c.Path, false);
         var x2 = ClipTools.ExportAudio(ff, c.Path, true);
-        Check(x1.ok && ClipTools.Probe(ff, x1.path) is { Width: 0, AudioTracks: 1 } xi && xi.TrackNames[0] == "Game", "export tracks: " + (x1.ok ? Desc(x1.path) : x1.msg));
+        Check(x1.ok && ClipTools.Probe(ff, x1.path) is { Width: 0, AudioTracks: 2 } xi && xi.TrackNames[0] == "Game" && xi.TrackNames[1] == "Voice chat", "export tracks: " + (x1.ok ? Desc(x1.path) : x1.msg));
         Check(x2.ok && x2.path.EndsWith(".mp3") && ClipTools.Probe(ff, x2.path).AudioTracks == 1, "export mixed: " + (x2.ok ? Desc(x2.path) : x2.msg));
 
         // 3. forward recording of the game in the buffer, longer than the 20 s buffer
@@ -328,7 +343,7 @@ public static class SelfTest
         e.RecordToggle(null);
         await done.WaitAsync(TimeSpan.FromSeconds(60));
         var wi = last?.Ok == true ? ClipTools.Probe(ff, last.Path) : null;
-        Check(wi != null && Math.Abs(wi.Seconds - 15) < 2 && wi.TrackNames.FirstOrDefault() == "Window sound", "window forward recording: " + (wi != null ? Desc(last!.Path) : last?.Message));
+        Check(wi != null && Math.Abs(wi.Seconds - 15) < 2 && wi.TrackNames.FirstOrDefault() == "Everything you hear" && wi.AudioTracks == 2, "window forward recording, all audio: " + (wi != null ? Desc(last!.Path) : last?.Message));
         say($"      measure: {last?.Path}");
 
         // 5. a still window: one of our own (never someone else's app: it could show their documents)
@@ -357,7 +372,7 @@ public static class SelfTest
         if (last is { Ok: true })
         {
             var di = ClipTools.Probe(ff, last.Path);
-            Check(Math.Abs(di.Seconds - 4) < 1.5 && di.Width >= 640 && di.TrackNames.FirstOrDefault() == "Desktop sound",
+            Check(Math.Abs(di.Seconds - 4) < 1.5 && di.Width >= 640 && di.TrackNames.FirstOrDefault() == "Everything you hear" && di.AudioTracks == 2,
                   $"whole screen: {di.Seconds:F1} s, {di.Width}x{di.Height}, [{string.Join(", ", di.TrackNames)}] (file deleted)");
             try { File.Delete(last.Path); } catch { }
         }
@@ -412,6 +427,8 @@ public static class SelfTest
             ($"{wake}, extend that", "extend", 0),
             ($"{wake}, clip fifteen seconds", "clip", 15),
             ($"{wake}, bookmark", "mark", 0),
+            ($"{wake}, audio clip", "audio", 0),
+            ($"{wake}, audio clip one minute", "audio", 60),
         };
         Clock.Reset();
         // Step 1: our grammar against a WAV file (no live stream), to tell grammar problems from stream problems.

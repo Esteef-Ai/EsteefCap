@@ -74,6 +74,12 @@ public partial class LibraryWindow : Window
     {
         MomentsPanel.Children.Clear();
         var list = E?.Moments.Live(E.OldestBuffered) ?? new List<Moment>();
+        if (App.Demo) list = new List<Moment>
+        {
+            new(1, Clock.Now - 42, DateTime.Now, "Civilization VII", "bookmark", "Bookmark"),
+            new(2, Clock.Now - 260, DateTime.Now, "Civilization VII", "loud", "Loud moment in voice chat"),
+            new(3, Clock.Now - 610, DateTime.Now, "Civilization VII", "bookmark", "Voice bookmark"),
+        };
         if (list.Count == 0)
         {
             MomentsPanel.Children.Add(new TextBlock { Text = E == null ? "Recording is off." : "No moments yet.", Foreground = (Brush)FindResource("Muted") });
@@ -286,6 +292,17 @@ public partial class LibraryWindow : Window
 
     void Status(string s) => StatusText.Text = s;
 
+    static void Snap(LibraryWindow w, string png)
+    {
+        w.UpdateLayout();
+        var root = (FrameworkElement)w.Content;
+        var bmp = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(root);
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+        using var f = File.Create(png);
+        enc.Save(f);
+    }
+
     /// <summary>Renders the window to a PNG after the clip list and thumbnails load (a visual check without a person).</summary>
     public static async Task RenderAsync(App app, string png)
     {
@@ -293,13 +310,19 @@ public partial class LibraryWindow : Window
         w.Show();
         await Task.Delay(6000);
         if (w.ClipList.Items.Count > 0) w.ClipList.SelectedIndex = 0;
+        // Demo: a game clip first (the picture tools), then a sound-only file as name_audio.png.
+        var rows = w.ClipList.Items.Cast<ClipRow>().ToList();
+        int video = rows.FindIndex(r => !r.IsAudio && !r.Path.Contains("_vertical") && !r.Path.Contains("_trim"));
+        int audio = rows.FindIndex(r => r.IsAudio);
+        if (App.Demo && video >= 0) w.ClipList.SelectedIndex = video;
         await Task.Delay(2500);
-        w.UpdateLayout();
-        var root = (FrameworkElement)w.Content;
-        var bmp = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-        bmp.Render(root);
-        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
-        using (var f = File.Create(png)) enc.Save(f);
+        Snap(w, png);
+        if (App.Demo && audio >= 0)
+        {
+            w.ClipList.SelectedIndex = audio;
+            await Task.Delay(2500);
+            Snap(w, System.IO.Path.Combine(System.IO.Path.GetDirectoryName(png)!, System.IO.Path.GetFileNameWithoutExtension(png) + "_audio.png"));
+        }
         w.Close();
         app.Shutdown();
     }

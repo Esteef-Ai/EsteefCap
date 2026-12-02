@@ -33,14 +33,23 @@ public partial class SettingsWindow : Window
     public static void RenderTabs(App app, AppSettings s, string folder)
     {
         Directory.CreateDirectory(folder);
-        var w = new SettingsWindow(app, s.Clone(), "Recording Sid Meier's Civilization VII (DX12)") { ShowActivated = false, Left = -4000, Top = 0 };
+        var w = new SettingsWindow(app, s.Clone(), "Recording Civilization VII") { ShowActivated = false, Left = -4000, Top = 0 };
         w.Show();
         var tabs = (TabControl)((Grid)w.Content).Children[1];
+        double h0 = w.Height;
         for (int i = 0; i < tabs.Items.Count; i++)
         {
             tabs.SelectedIndex = i;
+            w.Height = h0;
             w.UpdateLayout();
             w.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            // The whole tab, not just what fits: grow the window by what the tab would scroll.
+            if (((TabItem)tabs.Items[i]).Content is ScrollViewer sv && sv.ScrollableHeight > 0)
+            {
+                w.Height = h0 + sv.ScrollableHeight + 4;
+                w.UpdateLayout();
+                w.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            }
             var root = (FrameworkElement)w.Content;
             var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
             bmp.Render(root);
@@ -89,7 +98,9 @@ public partial class SettingsWindow : Window
         foreach (var e in Encoders.Choices) EncoderCombo.Items.Add(new ComboBoxItem { Content = Encoders.Describe(e), Tag = e });
         EncoderCombo.SelectedItem = EncoderCombo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == _s.Encoder) ?? EncoderCombo.Items[0];
         if (_app.Engine != null)
-            EncoderHint.Text = $"In use now: {Encoders.Describe(_app.Engine.Encoder)}. 40 Mbps suits 1440p60; about 25 for 1080p60 and 80 for 4K60.";
+            EncoderHint.Text = $"In use now: {Encoders.Describe(_app.Engine.Encoder)}. {(_s.Encoder == "auto" ? Encoders.AutoNote + " " : "")}40 Mbps suits 1440p60; about 25 for 1080p60 and 80 for 4K60.";
+        else if (App.Demo)
+            EncoderHint.Text = "In use now: NVIDIA H.265 (HEVC). H.265: about the same picture as H.264 in 30-40% less space. Copies for Discord and vertical clips are made in H.264 so they play everywhere. 40 Mbps suits 1440p60; about 25 for 1080p60 and 80 for 4K60.";
         foreach (var p in _s.GameProfiles) AddProfileRow(p.Exe, p.Fps, p.BitrateMbps, p.NeverRecord);
         BitrateBox.Text = _s.BitrateMbps.ToString();
         BitrateBox.TextChanged += (_, _) => UpdateEstimate();
@@ -105,6 +116,7 @@ public partial class SettingsWindow : Window
                 MicCombo.Items.Add(d.FriendlyName);
         }
         catch { }
+        if (App.Demo) { MicCombo.Items.Clear(); MicCombo.Items.Add(DefaultMic); MicCombo.Items.Add("Headset Microphone"); MicCombo.Items.Add("USB Microphone"); }
         MicCombo.SelectedItem = string.IsNullOrWhiteSpace(_s.MicName) ? DefaultMic
             : MicCombo.Items.Cast<string>().FirstOrDefault(n => n.Contains(_s.MicName, StringComparison.OrdinalIgnoreCase)) ?? DefaultMic;
         try
@@ -114,6 +126,7 @@ public partial class SettingsWindow : Window
             MicHint.Text = $"Automatic picks \"{auto?.FriendlyName ?? "no microphone"}\" ({why.Replace("automatic: ", "")}; your sound plays on \"{defOut}\"). If that isn't the mic you talk into, pick yours. EsteefCap warns you if the mic track stays silent.";
         }
         catch { }
+        if (App.Demo) MicHint.Text = "Automatic picks \"Headset Microphone\" (the mic on the headset your sound plays on). If that isn't the mic you talk into, pick yours. EsteefCap warns you if the mic track stays silent.";
         MixTrackCheck.IsChecked = _s.MixTrack;
 
         BufferMinutesBox.Text = (_s.BufferSeconds / 60.0).ToString("0.#", CultureInfo.InvariantCulture);
@@ -129,6 +142,7 @@ public partial class SettingsWindow : Window
         VoiceConfBox.Text = _s.VoiceConfidence.ToString();
         string? voiceWhy = VoiceListener.Unavailable();
         VoiceStatusText.Text = voiceWhy != null ? "Not available on this PC: " + voiceWhy
+            : App.Demo ? "Now: listening for \"" + _s.WakeWord + ", …\""
             : _app.Engine != null && _s.VoiceCommands ? "Now: " + _app.Engine.VoiceStatus : "";
         WakeBox.TextChanged += (_, _) => UpdatePhrases();
         VoiceSecsBox.TextChanged += (_, _) => UpdatePhrases();
@@ -139,7 +153,7 @@ public partial class SettingsWindow : Window
         DiscordMBBox.Text = _s.DiscordMaxMB.ToString();
         DiscordMsgBox.Text = _s.DiscordMessage;
         ClipMintBox.Text = _s.ClipMintPath;
-        string found = ClipTools.FindClipMint(_s);
+        string found = App.Demo ? "" : ClipTools.FindClipMint(_s);
         ClipMintHint.Text = found != "" ? $"Found: {found}. \"Send to ClipMint\" in Clips opens it with your clip ready to drop in."
                                         : "ClipMint wasn't found on this PC. If you have it, point to ClipMint.exe here; otherwise the button stays hidden.";
 
@@ -163,7 +177,8 @@ public partial class SettingsWindow : Window
             $"\"{w}, clip one minute\"  (or fifteen / twenty / thirty / forty-five / ninety seconds, two / three / five / ten minutes; \"clip the last …\" works too)\n" +
             $"\"{w}, clip and share\"  saves {secs} and posts it to Discord\n" +
             $"\"{w}, extend that\"  makes the last clip longer\n" +
-            $"\"{w}, mark that\" / \"{w}, bookmark\"  bookmarks the moment";
+            $"\"{w}, mark that\" / \"{w}, bookmark\"  bookmarks the moment\n" +
+            $"\"{w}, audio clip\"  saves your Discord voice chat only (the Discord audio key's length; \"{w}, audio clip one minute\" works too)";
     }
 
     void AddProfileRow(string exe, int fps, int mbps, bool never)
@@ -276,6 +291,7 @@ public partial class SettingsWindow : Window
         RunningCombo.Items.Clear();
         var exes = Native.Windows().Where(w => w.Width >= 320 && w.Height >= 200 && w.Exe != "" && w.Exe != "EsteefCap.exe")
                                    .Select(w => w.Exe).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+        if (App.Demo) exes = new List<string> { "Civ7_Win64_DX12_FinalRelease.exe", "Discord.exe", "explorer.exe" };
         foreach (var x in exes) RunningCombo.Items.Add(x);
         if (RunningCombo.Items.Count > 0) RunningCombo.SelectedIndex = 0;
         ProfileExeCombo.Items.Clear();

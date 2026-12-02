@@ -94,6 +94,7 @@ public sealed class Engine : IDisposable
 
         _encoder = Encoders.Resolve(_ffmpeg, S.Encoder);
         Log.Write($"encoder: {_encoder} ({Encoders.Describe(_encoder)})");
+        _saver.Hevc = Encoders.IsHevc(_encoder);
         if (_encoder == "libopenh264")
             Notice?.Invoke("EsteefCap: no hardware video encoder", "No NVIDIA, AMD or Intel encoder worked, so EsteefCap is using software encoding. It may lower your game's FPS; try 30 FPS and a lower quality in Settings > Capture.");
 
@@ -133,6 +134,11 @@ public sealed class Engine : IDisposable
         {
             case "clip": Sounds.Tick(); _ = SaveAsync(c.Start, c.Seconds); break;            // ends when you STARTED speaking
             case "share": Sounds.Tick(); _ = SaveAndShareAsync(c.Start, c.Seconds); break;
+            case "audio":                                                            // Discord voice chat only
+                Sounds.Tick();
+                int secs = c.Seconds > 0 ? c.Seconds : S.AudioKeys.FirstOrDefault(k => k.Seconds > 0)?.Seconds ?? S.VoiceClipSeconds;
+                _ = SaveAudioAsync(c.Start, secs);
+                break;
             case "extend": ExtendPressed(); break;
             case "mark": AddBookmark(c.Start, "Voice bookmark"); break;
         }
@@ -248,14 +254,14 @@ public sealed class Engine : IDisposable
         int fps = prof?.Fps > 0 ? prof.Fps : S.Fps, mbps = prof?.BitrateMbps > 0 ? prof.BitrateMbps : S.BitrateMbps;
         _videoRec = new ChunkRecorder(_ffmpeg, ChunkRecorder.VideoArgs(S, w.Hwnd, _encoder, fps, mbps), "v", _session, S.BufferFolder, _index,
                                       $"video {w.Exe} {w.Width}x{w.Height} {_encoder} {fps}fps {mbps}Mbps");
-        if (_gameTrack != null) _ = _gameTrack.SetProcessAsync(w.Pid, w.Exe);
+        if (_gameTrack != null && _rec?.SoundTitle == null) _ = _gameTrack.SetProcessAsync(w.Pid, w.Exe);   // not while a recording has it
         SetStatus($"Recording {GameName(w)}");
     }
 
     void ClearTarget(string status)
     {
         _videoRec?.Dispose(); _videoRec = null; _target = null;
-        if (_gameTrack != null) _ = _gameTrack.SetProcessAsync(0, "");
+        if (_gameTrack != null && _rec?.SoundTitle == null) _ = _gameTrack.SetProcessAsync(0, "");
         SetStatus(status);
     }
 
@@ -329,19 +335,30 @@ public sealed class Engine : IDisposable
 
     // ---------------- audio only ----------------
 
-    /// <summary>Audio-only key: the last N seconds of sound, no picture.</summary>
+    /// <summary>Discord audio key: the last N seconds of the voice chat track only (friends, bots: whatever the voice
+    /// chat app plays). Never the mic or the game, so it's one track that plays anywhere.</summary>
     public void AudioPressed(int seconds) { Sounds.Tick(); _ = SaveAudioAsync(Clock.Now, seconds); }
 
     public async Task<ClipResult> SaveAudioAsync(double end, double seconds)
     {
         seconds = Math.Min(seconds, S.BufferSeconds);
-        bool mixed = S.AudioFormat == "mixed";
-        string name = CurrentGame ?? "Audio";
+        int k = _voiceTrack == null || _audioRec == null ? -1 : _tracks.IndexOf(_voiceTrack);
+        if (k < 0)
+        {
+            var no = new ClipResult(false, "", 0, "the voice chat track is off (Settings > Audio > Voice chat app)");
+            Sounds.Error(); Log.Write($"audio save failed: {no.Message}"); ClipFinished?.Invoke(no); return no;
+        }
+        bool mp3 = S.AudioFormat == "mixed";                 // "mixed" = .mp3 (one track either way now)
+        string app = Path.GetFileNameWithoutExtension(S.VoiceApp);
+        string name = string.IsNullOrWhiteSpace(app) ? "Voice chat" : app;
         string folder = S.PerGameFolders ? Path.Combine(S.ClipFolder, name) : S.ClipFolder;
         int asked = (int)Math.Round(seconds);
-        string ext = mixed ? ".mp3" : ".m4a";
+        string ext = mp3 ? ".mp3" : ".m4a";
         string path = Path.Combine(folder, $"{name}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}_{asked}s_audio{ext}");
-        var r = await _saver.SaveAudioAsync(end, seconds, path, S.BufferFolder, TrackNames(), mixed);
+        var names = TrackNames();
+        names[k] = $"{name} voice chat";
+        var r = await _saver.SaveAudioAsync(end, seconds, path, S.BufferFolder, names, mp3, only: k);
+        bool mixed = mp3;
         if (r.Ok)
         {
             int got = (int)Math.Round(r.Seconds);
@@ -419,11 +436,12 @@ public sealed class Engine : IDisposable
             int fps = prof?.Fps > 0 ? prof.Fps : S.Fps, mbps = prof?.BitrateMbps > 0 ? prof.BitrateMbps : S.BitrateMbps;
             rec.Rec = new ChunkRecorder(_ffmpeg, ChunkRecorder.VideoArgs(S, rec.Hwnd, _encoder, fps, mbps, cursor: true, monitor: mon), "v", 0,
                                         rec.Folder, rec.Index, $"recording {(desktop ? "desktop" : fg!.Exe)} {_encoder} {fps}fps {mbps}Mbps");
-            // Its sound: with no game in the buffer, the game track follows this window (or everything you hear, for the desktop).
-            if (_gameTrack != null && _target == null)
+            // Its sound: all of it. Track 1 becomes everything you hear for the recording (voice chat and mic stay on their
+            // own tracks). If a game is also in the buffer, its clips get the full mix on track 1 meanwhile.
+            if (_gameTrack != null)
             {
-                if (desktop) _ = _gameTrack.SetSystemMixAsync(); else _ = _gameTrack.SetProcessAsync(fg!.Pid, fg.Exe);
-                rec.SoundTitle = desktop ? "Desktop sound" : "Window sound";
+                _ = _gameTrack.SetSystemMixAsync();
+                rec.SoundTitle = "Everything you hear";
             }
             Log.Write($"recording: started on {(desktop ? "the desktop" : fg!.Exe)} (own capture, cursor on{(rec.SoundTitle != null ? ", its sound on the first track" : "")})");
         }
@@ -446,7 +464,7 @@ public sealed class Engine : IDisposable
                 await Task.Run(() => r.Rec!.Stop(() => NudgeFor(r)));      // ends the capture and reads its last chunk
                 var vs = r.Index!.Video;
                 if (vs.Count > 0) Log.Write($"recording: {vs.Count} chunks, {vs[0].Start:F2}..{vs[^1].End:F2} (pressed {r.Start:F2}..{end:F2})");
-                var saver = new ClipSaver(r.Index!, () => _ffmpeg, _index, probeFirst: true);
+                var saver = new ClipSaver(r.Index!, () => _ffmpeg, _index, probeFirst: true) { Hevc = Encoders.IsHevc(_encoder) };
                 await SaveAsync(end, end - r.Start, name: r.Name, saver: saver, forward: true, gameTrackTitle: r.SoundTitle);
             }
         }
@@ -454,7 +472,11 @@ public sealed class Engine : IDisposable
         finally
         {
             lock (_holds) _holds.Remove(r.Start);
-            if (r.SoundTitle != null && _target == null && _gameTrack != null) _ = _gameTrack.SetProcessAsync(0, "");
+            if (r.SoundTitle != null && _gameTrack != null)
+            {
+                var t = _target;                                   // back to the game (or nothing)
+                _ = t != null ? _gameTrack.SetProcessAsync(t.Pid, t.Exe) : _gameTrack.SetProcessAsync(0, "");
+            }
             if (r.Folder != "") { try { Directory.Delete(r.Folder, true); } catch { } }
             RecordingChanged?.Invoke(false);
         }

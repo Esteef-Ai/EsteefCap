@@ -29,6 +29,8 @@ public partial class App : System.Windows.Application
     public Engine? Engine => _engine;
     public AppSettings Settings { get; private set; } = new();
     public List<string> HotkeyProblems { get; } = new();
+    /// <summary>--demo: screenshots for the guide show made-up devices, programs and moments, never this PC's.</summary>
+    public static bool Demo { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -36,6 +38,7 @@ public partial class App : System.Windows.Application
         var args = e.Args.ToList();
         int di = args.IndexOf("--data");
         if (di >= 0 && di + 1 < args.Count) AppSettings.DataFolder = args[di + 1];
+        Demo = args.Contains("--demo");
 
         if (args.Contains("--selftest")) { _ = SelfTest.RunAsync(args); return; }
         int si = args.IndexOf("--screenshot");

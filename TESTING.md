@@ -32,7 +32,7 @@ Thanks for testing. This is an early build (0.3.0): it works on the developer's 
 | **Ctrl+F11** | Last 5 minutes |
 | **Ctrl+F12** (extend) | Within 30 s after a save: makes that clip 15 s longer backwards (press more for more) |
 | **Ctrl+F8** (bookmark) | Marks the moment; save it later from *Clips and moments* |
-| **Ctrl+Shift+F10** (audio only) | Last 60 s of sound, no picture (.m4a with separate tracks, or a mixed .mp3: Hotkeys tab) |
+| **Ctrl+Shift+F10** (Discord audio) | Last 60 s of your Discord voice call only (friends, bots, soundboards; never your mic or the game), as .m4a or .mp3 (Hotkeys tab) |
 | **Ctrl+F7** (record from now) | Starts recording the window in front; press again to stop and save. Red dot on the tray icon meanwhile |
 | *(no key yet)* clip and share | Set one under *Hotkeys* to save and post to Discord in one press |
 
@@ -40,15 +40,16 @@ You can change all of these in the settings. Sounds: **tick** = key counted, **c
 
 ## New in 0.3.0
 
-- **Audio-only keys** and **Export audio** in *Clips and moments* (separate tracks or one mixed MP3).
-- **Keep voice chat and mic when no game is running** (*Audio* tab, off by default) so an audio-only key can save a Discord conversation without a game.
-- **Record from now** (Ctrl+F7): the window in front, or the whole screen when you're on the desktop, until you press it again. The game you're playing is recorded without the mouse pointer; other windows show it. The window's own sound goes on the first track. Starting sound: two low notes going up; stopping: the usual chime.
+- **H.265 by default** when your graphics card can encode it and Windows can play it: about 30-40% smaller files for the same picture. *Capture* tab says what's in use and why. If it says Windows can't play H.265 yet, install **HEVC Video Extensions** from the Microsoft Store. Discord posts and vertical copies are still H.264.
+- **Discord audio keys** (Ctrl+Shift+F10) and the voice command **"Cap, audio clip"**: clips of your friends in a Discord call. Only the voice chat, never your mic or the game, in a `Discord` folder. **Export audio** in *Clips and moments* saves the sound of any clip (separate tracks or one mixed MP3).
+- **Keep Discord voice chat when no game is running** (*Audio* tab, off by default) so a Discord audio key can save your friends without a game open.
+- **Record from now** (Ctrl+F7): the window in front, or the whole screen when you're on the desktop, until you press it again. The game you're playing is recorded as usual without the mouse pointer. Other windows and the desktop show the pointer and get **all audio**: everything you hear on track 1, voice chat and mic on their own tracks. Starting sound: two low notes going up; stopping: the usual chime.
 - The app's windows have a new mark: a monitor with Philibert on the screen and a record button.
 
 ## New in 0.2.0
 
 - **Clips and moments:** double-click the tray icon. Play, trim, rename, copy (paste straight into Discord or a chat), delete (goes to the Recycle Bin), make vertical, share. Your bookmarks and **suggested loud moments** are at the top, with 15 / 30 / 60 s save buttons, while they're still in the buffer.
-- **Voice commands** (*Voice* tab, off by default): say **"Cap, clip that"**, "Cap, clip one minute", "Cap, clip and share", "Cap, extend that" or "Cap, mark that". It listens to your mic only, and runs offline with Windows' own speech recogniser (English). If it fires by itself, raise "how sure"; if it misses you, lower it.
+- **Voice commands** (*Voice* tab, off by default): say **"Cap, clip that"**, "Cap, clip one minute", "Cap, clip and share", "Cap, extend that", "Cap, mark that" or (0.3) "Cap, audio clip". It listens to your mic only, and runs offline with Windows' own speech recogniser (English). If it fires by itself, raise "how sure"; if it misses you, lower it.
 - **Discord** (*Sharing* tab): paste a channel webhook (Edit Channel > Integrations > Webhooks). **Treat the webhook like a password.** EsteefCap never writes it to the log and removes it from the logs zip.
 - **Per-game settings** and the **encoder** choice are on the *Capture* tab; **Start with Windows** and **updates** on *Sounds & app*.
 

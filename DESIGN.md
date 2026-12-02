@@ -63,7 +63,13 @@ The owner's four ideas from 2026-12-01, with their answers: separate tracks with
 - **Still windows:** Windows only hands out a captured frame when a window changes, so a still window gave no frames and ffmpeg couldn't even stop. EsteefCap asks the window to repaint (`RedrawWindow`) once a second and every 200 ms while stopping.
 - **The first chunk** of a capture is listed from 0 in the segment CSV. The buffer drops it; a forward recording reads its real start from the file, minus the MPEG-TS mux delay (1.4 s here, measured on the second chunk), so only ffmpeg's start-up (about 0.3 s) is lost.
 
-Verified by `--record-test` (12/12, 20 s buffer): 35 s game recording (+16 ms), other window 14.8 of 15 s (+13.6 ms), a still WPF window 7.8 of 8 s with a clean stop, the whole screen, audio keys and export, no-game audio 10.8 s (off) / 20 s (on); plus `--features-test` 17/17 and the regression self-test (+9.5 ms, tap end +23 ms).
+**After the owner's first try (same day):**
+- **The audio key's "blank" file** wasn't blank: the voice track held the Discord bot (peak −0.3 dB), but track 1 was the silent game track, and players play only track 1. The key is now a **Discord audio key**: it saves only the voice chat track (`AudioOutArgs(only: k)`), as .m4a (copied) or .mp3, in a folder named after the voice app. "Cap, audio clip" (optionally with a length) does the same; with no length it uses the first Discord audio key's seconds.
+- **Window and desktop recordings take all audio:** track 1 switches to the whole output mix ("Everything you hear") for the recording, voice chat and mic stay separate, and the game track goes back to the game afterwards. `SwitchTo` and `ClearTarget` leave track 1 alone while a recording owns it.
+- **H.265 by default** (`Encoders.Resolve("auto")`): hevc_nvenc / hevc_amf / hevc_qsv when a one-frame test passes **and** Windows has an HEVC decoder (`MFTEnumEx` for a Media Foundation HEVC decoder MFT: without the HEVC Video Extensions the Clips window, Media Player and Explorer can't show the clips). Otherwise the H.264 chain as before. MP4s get `-tag:v hvc1`. Shared copies (`FileArgs`) always use the H.264 encoder on the same hardware, and *Share to Discord* only posts a clip as is when it is already H.264. Settings saved before 0.3 with 0.1's `h264_nvenc` default become `auto` (`SettingsVersion`).
+- **Guide pictures:** `--demo` makes the screenshot modes show made-up microphones, programs, moments and status; `docs/images` is rendered from a scratch data folder with made-up paths.
+
+Verified by `--record-test` (13/13 after the changes; 12/12 before, 20 s buffer): 35 s game recording (+16 ms), other window 14.8 of 15 s (+13.6 ms), a still WPF window 7.8 of 8 s with a clean stop, the whole screen, audio keys and export, no-game audio 10.8 s (off) / 20 s (on); plus `--features-test` 17/17 and the regression self-test (+9.5 ms, tap end +23 ms).
 
 ## How it works
 

@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 namespace EsteefCap;
 
 /// <summary>Probe facts about a saved clip.</summary>
-public sealed record ClipInfo(double Seconds, int Width, int Height, int AudioTracks, long Bytes, IReadOnlyList<string>? Names = null)
+public sealed record ClipInfo(double Seconds, int Width, int Height, int AudioTracks, long Bytes, IReadOnlyList<string>? Names = null, string Codec = "")
 {
     public IReadOnlyList<string> TrackNames => Names ?? Array.Empty<string>();
 }
@@ -51,7 +51,8 @@ public static class ClipTools
             string n = t.Success ? t.Groups[2].Value : "";
             names.Add(n == "" || n == "SoundHandler" ? $"Track {names.Count + 1}" : n);
         }
-        return new ClipInfo(secs, w, h, a, new FileInfo(file).Length, names);
+        var vc = System.Text.RegularExpressions.Regex.Match(err, @"Video: (\w+)");
+        return new ClipInfo(secs, w, h, a, new FileInfo(file).Length, names, vc.Success ? vc.Groups[1].Value : "");
     }
 
     /// <summary>A cached 320 px JPEG from one second in.</summary>
@@ -93,8 +94,16 @@ public static class ClipTools
     }
 
     /// <summary>Output options for sound only, from input 0: every track copied apart (with names), or all mixed into one MP3.</summary>
-    public static List<string> AudioOutArgs(IReadOnlyList<string> trackNames, bool mixed)
+    public static List<string> AudioOutArgs(IReadOnlyList<string> trackNames, bool mixed, int? only = null)
     {
+        if (only is int k)   // one track: as is in an .m4a, or as an .mp3
+        {
+            string t = k < trackNames.Count ? trackNames[k] : "Audio";
+            var o = new List<string> { "-map", $"0:a:{k}" };
+            o.AddRange(mixed ? new[] { "-c:a", "libmp3lame", "-b:a", "192k" } : new[] { "-c", "copy" });
+            o.AddRange(new[] { "-metadata", "comment=EsteefCap by Esteef.Ai", "-metadata:s:a:0", $"title={t}", "-metadata:s:a:0", $"handler_name={t}" });
+            return o;
+        }
         int n = Math.Max(1, trackNames.Count);
         if (mixed)
             return new List<string> { "-filter_complex", MixFilter(n)[1..], "-map", "[a]", "-c:a", "libmp3lame", "-b:a", "192k",
@@ -140,7 +149,7 @@ public static class ClipTools
         double budgetKbit = maxMB * 8.0 * 1024 * 0.90 * shrink;            // 10% headroom for the container
         int audioK = 96;
         int videoK = (int)(budgetKbit / info.Seconds) - audioK;
-        if (info.Bytes <= maxMB * 1024L * 1024 * 0.95 * shrink && info.AudioTracks <= 1)
+        if (info.Bytes <= maxMB * 1024L * 1024 * 0.95 * shrink && info.AudioTracks <= 1 && info.Codec == "h264")
             return (true, file, "");                                       // already fits, and one track: send as is
         if (videoK < 150) return (false, "", $"a {info.Seconds:F0} s clip can't fit in {maxMB} MB; trim it first or raise the limit in Settings > Sharing");
         int height = videoK >= 4000 ? Math.Min(info.Height, 1080) : videoK >= 1500 ? Math.Min(info.Height, 720) : Math.Min(info.Height, 480);

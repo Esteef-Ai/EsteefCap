@@ -2,12 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace EsteefCap;
 
 /// <summary>
-/// Which video encoder to use. "auto" tries the GPU encoders in order (NVIDIA, AMD, Intel, Windows Media Foundation)
-/// with a one-frame test and falls back to OpenH264 in software. The bundled ffmpeg is LGPL, so there is no x264.
+/// Which video encoder to use. "auto" prefers H.265 (HEVC: about the same picture in 30-40% less space) on the GPU when
+/// the card can encode it AND Windows can play it (the HEVC Video Extensions; without them the Clips window, Media
+/// Player and Explorer thumbnails can't show the clips). Otherwise H.264 on the GPU (NVIDIA, AMD, Intel, Media
+/// Foundation), then OpenH264 in software. Copies made for sharing (Discord, vertical) are always H.264.
+/// The bundled ffmpeg is LGPL, so there is no x264/x265.
 /// </summary>
 public static class Encoders
 {
@@ -19,10 +23,10 @@ public static class Encoders
 
     public static string Describe(string e) => e switch
     {
-        "auto" => "Automatic (best for this PC)",
-        "h264_nvenc" => "NVIDIA H.264", "hevc_nvenc" => "NVIDIA HEVC", "av1_nvenc" => "NVIDIA AV1 (RTX 40+)",
-        "h264_amf" => "AMD H.264", "hevc_amf" => "AMD HEVC", "av1_amf" => "AMD AV1 (RX 7000+)",
-        "h264_qsv" => "Intel H.264", "hevc_qsv" => "Intel HEVC", "av1_qsv" => "Intel AV1 (Arc)",
+        "auto" => "Automatic (H.265 when this PC can, else H.264)",
+        "h264_nvenc" => "NVIDIA H.264", "hevc_nvenc" => "NVIDIA H.265 (HEVC)", "av1_nvenc" => "NVIDIA AV1 (RTX 40+)",
+        "h264_amf" => "AMD H.264", "hevc_amf" => "AMD H.265 (HEVC)", "av1_amf" => "AMD AV1 (RX 7000+)",
+        "h264_qsv" => "Intel H.264", "hevc_qsv" => "Intel H.265 (HEVC)", "av1_qsv" => "Intel AV1 (Arc)",
         "h264_mf" => "Windows Media Foundation H.264 (any GPU)",
         "libopenh264" => "Software H.264 (slow, last resort)",
         _ => e,
@@ -55,10 +59,23 @@ public static class Encoders
         }
     }
 
+    /// <summary>Why automatic chose what it chose (shown on the Capture tab).</summary>
+    public static string AutoNote { get; private set; } = "";
+
     /// <summary>The encoder to use: the chosen one if it works, otherwise the first that works.</summary>
     public static string Resolve(string ffmpeg, string chosen)
     {
         if (chosen != "auto" && Test(ffmpeg, chosen)) return chosen;
+        if (chosen == "auto")
+        {
+            bool play = WindowsCanPlayHevc();
+            string? hevc = new[] { "hevc_nvenc", "hevc_amf", "hevc_qsv" }.FirstOrDefault(e => Test(ffmpeg, e));
+            AutoNote = hevc == null ? "This graphics card can't encode H.265, so clips are H.264."
+                     : !play ? "Your card can record H.265 (smaller files), but Windows on this PC can't play it yet. Install \"HEVC Video Extensions\" from the Microsoft Store and EsteefCap switches to H.265 by itself at the next start."
+                     : "H.265: about the same picture as H.264 in 30-40% less space. Copies for Discord and vertical clips are made in H.264 so they play everywhere.";
+            Log.Write($"encoder auto: H.265 encoder {hevc ?? "none"}, Windows can play H.265: {play}");
+            if (hevc != null && play) return hevc;
+        }
         foreach (var e in new[] { "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "libopenh264" })
             if (Test(ffmpeg, e))
             {
@@ -66,6 +83,35 @@ public static class Encoders
                 return e;
             }
         return "libopenh264";
+    }
+
+    public static bool IsHevc(string encoder) => encoder.StartsWith("hevc_");
+
+    /// <summary>The H.264 encoder on the same hardware (for copies that must play everywhere).</summary>
+    public static string H264Of(string encoder) =>
+        encoder.StartsWith("hevc_") || encoder.StartsWith("av1_") ? "h264_" + encoder[(encoder.IndexOf('_') + 1)..] : encoder;
+
+    // Is there a Media Foundation H.265 decoder (what WPF, Media Player and Explorer use)? It comes with the
+    // HEVC Video Extensions from the Microsoft Store (some PCs have it preinstalled).
+    [StructLayout(LayoutKind.Sequential)] struct MFT_REGISTER_TYPE_INFO { public Guid Major, Sub; }
+    [DllImport("mfplat.dll")] static extern int MFTEnumEx(Guid category, uint flags, ref MFT_REGISTER_TYPE_INFO input, IntPtr output, out IntPtr activates, out uint count);
+    static bool? _hevcPlay;
+    public static bool WindowsCanPlayHevc()
+    {
+        if (_hevcPlay is bool b) return b;
+        try
+        {
+            var t = new MFT_REGISTER_TYPE_INFO { Major = new Guid("73646976-0000-0010-8000-00AA00389B71"), Sub = new Guid("43564548-0000-0010-8000-00AA00389B71") };
+            int hr = MFTEnumEx(new Guid("d6c02d4b-6833-45b4-971a-05a4b04bab91"), 0x3F, ref t, IntPtr.Zero, out var arr, out uint n);
+            if (arr != IntPtr.Zero)
+            {
+                for (int i = 0; i < n; i++) { var p = Marshal.ReadIntPtr(arr, i * IntPtr.Size); if (p != IntPtr.Zero) Marshal.Release(p); }
+                Marshal.FreeCoTaskMem(arr);
+            }
+            _hevcPlay = hr == 0 && n > 0;
+        }
+        catch (Exception e) { Log.Write($"H.265 playback check failed: {e.Message}"); _hevcPlay = false; }
+        return _hevcPlay.Value;
     }
 
     /// <summary>NVENC takes the captured GPU frames directly; the others get frames through system memory.</summary>
@@ -89,6 +135,7 @@ public static class Encoders
     /// <summary>Options for re-encoding a saved file (vertical clips, Discord copies) to a target bitrate.</summary>
     public static List<string> FileArgs(string encoder, int kbps)
     {
+        encoder = H264Of(encoder);                      // shared copies: H.264 plays everywhere (Discord, phones, browsers)
         var a = new List<string> { "-c:v", encoder, "-b:v", $"{kbps}k", "-maxrate", $"{kbps * 3 / 2}k", "-bufsize", $"{kbps * 2}k" };
         if (encoder.EndsWith("_nvenc")) a.AddRange(new[] { "-preset", "p5", "-rc", "vbr" });
         else if (encoder.EndsWith("_amf")) a.AddRange(new[] { "-quality", "quality", "-rc", "vbr_peak" });

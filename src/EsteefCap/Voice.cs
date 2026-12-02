@@ -84,9 +84,15 @@ public sealed class VoiceListener : IDisposable
         var clipN = new GrammarBuilder { Culture = culture };
         clipN.Append(new SemanticResultKey("action", new SemanticResultValue(new GrammarBuilder(new Choices("clip", "clip the last", "save", "save the last")) { Culture = culture }, "clipN")));
         clipN.Append(new SemanticResultKey("secs", durations));
+        // "audio clip [one minute]": Discord voice chat only (the Discord audio keys)
+        var audioN = new GrammarBuilder { Culture = culture };
+        audioN.Append(new SemanticResultKey("action", new SemanticResultValue(new GrammarBuilder(new Choices("audio clip", "audio clip the last", "clip the audio")) { Culture = culture }, "audioN")));
+        audioN.Append(new SemanticResultKey("secs", durations));
         var all = new Choices(
             Cmd("clip", "clip that", "clip it", "save that"),
             clipN,
+            Cmd("audio", "audio clip", "audio clip that", "clip the audio", "clip the audio of that"),
+            audioN,
             Cmd("share", "clip and share", "share that", "share it"),
             Cmd("extend", "extend that", "extend it", "make it longer", "longer"),
             Cmd("mark", "mark that", "mark it", "bookmark", "bookmark that"));
@@ -157,6 +163,8 @@ public sealed class VoiceListener : IDisposable
         string action = r.Semantics.ContainsKey("action") ? (string)r.Semantics["action"].Value : "";
         int secs = _defaultSeconds;
         if (action == "clipN" && r.Semantics.ContainsKey("secs")) { secs = Convert.ToInt32(r.Semantics["secs"].Value); action = "clip"; }
+        if (action == "audioN" && r.Semantics.ContainsKey("secs")) { secs = Convert.ToInt32(r.Semantics["secs"].Value); action = "audio"; }
+        else if (action == "audio") secs = 0;                     // no length said: the engine uses the Discord audio key's length
         // When the player STARTED speaking, on the shared clock: the clip ends there, not after recognition finished.
         double start = r.Audio != null && _streamStartWallUs >= 0
             ? (_streamStartWallUs + (long)r.Audio.AudioPosition.TotalMilliseconds * 1000 - Clock.T0Unix) / 1e6

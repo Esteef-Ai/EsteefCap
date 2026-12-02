@@ -29,6 +29,8 @@ public sealed class ClipSaver
     public ClipSaver(ChunkIndex index, Func<string> ffmpeg, ChunkIndex? audioIndex = null, bool probeFirst = false)
     { _index = index; _audioIndex = audioIndex ?? index; _ffmpeg = ffmpeg; _probeFirst = probeFirst; }
     readonly bool _probeFirst;
+    /// <summary>The video is H.265: tag it hvc1 in the MP4.</summary>
+    public bool Hevc { get; set; }
 
     /// <summary>The first timestamp in a chunk (seconds on the shared clock, thanks to -copyts), or NaN.</summary>
     double FirstPts(string ts)
@@ -96,6 +98,7 @@ public sealed class ClipSaver
             args.AddRange(new[] { "-map", "0:v" });
             if (auds.Count > 0) args.AddRange(new[] { "-map", "1:a" });
             args.AddRange(new[] { "-c", "copy", "-metadata", "comment=EsteefCap by Esteef.Ai" });
+            if (Hevc) args.AddRange(new[] { "-tag:v", "hvc1" });
             for (int i = 0; i < trackNames.Count && auds.Count > 0; i++)
                 args.AddRange(new[] { $"-metadata:s:a:{i}", $"title={trackNames[i]}", $"-metadata:s:a:{i}", $"handler_name={trackNames[i]}",
                                       $"-disposition:a:{i}", i == 0 ? "default" : "0" });
@@ -117,7 +120,7 @@ public sealed class ClipSaver
     }
 
     /// <summary>Saves [end - seconds, end] of sound only: an .m4a with the tracks kept apart, or (mixed) one .mp3.</summary>
-    public async Task<ClipResult> SaveAudioAsync(double end, double seconds, string outPath, string tempFolder, IReadOnlyList<string> trackNames, bool mixed)
+    public async Task<ClipResult> SaveAudioAsync(double end, double seconds, string outPath, string tempFolder, IReadOnlyList<string> trackNames, bool mixed, int? only = null)
     {
         await _one.WaitAsync();
         List<Chunk> used = new();
@@ -138,7 +141,7 @@ public sealed class ClipSaver
             double from = Math.Max(start, auds[0].Start), to = Math.Min(end, auds[^1].End), len = to - from;
             if (len < 0.5) return new ClipResult(false, "", 0, "less than half a second of audio for that time");
             var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-ss", F(from - auds[0].Start), "-t", F(len), "-i", ats };
-            args.AddRange(ClipTools.AudioOutArgs(trackNames, mixed));
+            args.AddRange(ClipTools.AudioOutArgs(trackNames, mixed, only));
             args.Add(outTmp);
             var (code, err) = Run(_ffmpeg(), args);
             if (code != 0 || !File.Exists(outTmp)) return new ClipResult(false, "", 0, $"ffmpeg failed: {err}");

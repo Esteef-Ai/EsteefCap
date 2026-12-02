@@ -30,6 +30,8 @@ public sealed class AppSettings
     public bool AutoDetectFullscreen { get; set; } = true;       // a window covering its whole monitor counts as a game
     public int Fps { get; set; } = 60;
     public string Encoder { get; set; } = "auto";                 // auto | h264_nvenc | hevc_nvenc | av1_nvenc | h264_amf | ... (see Encoders)
+    /// <summary>Bumped when a saved default must change (3: 0.1's saved "h264_nvenc" default becomes "auto", i.e. H.265 where possible).</summary>
+    public int SettingsVersion { get; set; } = 3;
     public int BitrateMbps { get; set; } = 40;
     public List<GameProfile> GameProfiles { get; set; } = new();  // per-game quality / never record
     public string FfmpegPath { get; set; } = "";                  // empty = ffmpeg\ffmpeg.exe next to the app, then PATH
@@ -60,15 +62,15 @@ public sealed class AppSettings
     public string ExtendKey { get; set; } = "Ctrl+F12";
     public int ExtendWindowSeconds { get; set; } = 30;
     public string BookmarkKey { get; set; } = "Ctrl+F8";
-    public string ShareKey { get; set; } = "";
-    /// <summary>Audio-only keys: save the last N seconds of sound, no picture.</summary>
+    public string ShareKey { get; set; } = "";                    // save the voice-command length and post it to Discord
+    /// <summary>Discord audio keys: save the last N seconds of the voice chat track only (no picture, no mic, no game).</summary>
     public List<FixedKey> AudioKeys { get; set; } = new() { new FixedKey { Key = "Ctrl+Shift+F10", Seconds = 60 } };
-    /// <summary>"tracks" = one .m4a with each track kept apart; "mixed" = one .mp3 with everything mixed.</summary>
+    /// <summary>Discord audio keys save "tracks" = .m4a (the voice track as recorded) or "mixed" = .mp3 (plays anywhere). Also the default of Export audio in Clips.</summary>
     public string AudioFormat { get; set; } = "tracks";
-    /// <summary>Keep voice chat and mic in the buffer while no game is running (for audio-only saves). Off = only as far back as the video.</summary>
+    /// <summary>Keep the voice chat sound in the buffer while no game is running (for the Discord audio keys). Off = only as far back as the video.</summary>
     public bool KeepAudioWithoutGame { get; set; } = false;
     /// <summary>Start / stop recording the window in front (not retroactive, any length).</summary>
-    public string RecordKey { get; set; } = "Ctrl+F7";                    // save the default length and post it to Discord
+    public string RecordKey { get; set; } = "Ctrl+F7";
 
     // Voice commands ("Cap, clip that"), heard on the mic only, recognised offline by Windows
     public bool VoiceCommands { get; set; } = false;
@@ -108,7 +110,16 @@ public sealed class AppSettings
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+            {
+                string json = File.ReadAllText(FilePath);
+                var s = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+                if (!json.Contains("\"SettingsVersion\""))            // written before 0.3
+                {
+                    if (s.Encoder == "h264_nvenc") { s.Encoder = "auto"; Log.Write("settings: encoder h264_nvenc (0.1's default) is now automatic"); }
+                    s.SettingsVersion = 3;
+                }
+                return s;
+            }
         }
         catch (Exception e) { Log.Write($"settings: could not read ({e.Message}), using defaults"); }
         return new AppSettings();
