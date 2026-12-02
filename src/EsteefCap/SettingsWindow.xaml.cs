@@ -16,6 +16,7 @@ public partial class SettingsWindow : Window
     readonly App _app;
     readonly AppSettings _s;
     readonly List<(TextBox key, TextBox secs, FrameworkElement row)> _fixedRows = new();
+    readonly List<(TextBox key, TextBox secs, FrameworkElement row)> _audioRows = new();
     readonly List<(string exe, TextBox fps, TextBox mbps, CheckBox never, FrameworkElement row)> _profileRows = new();
 
     public SettingsWindow(App app, AppSettings s, string status)
@@ -71,6 +72,10 @@ public partial class SettingsWindow : Window
         TapIncBox.TextChanged += (_, _) => UpdateTapExample();
         UpdateTapExample();
         foreach (var f in _s.FixedKeys) AddFixedRow(f.Key, f.Seconds);
+        foreach (var f in _s.AudioKeys) AddKeyRow(AudioKeyPanel, _audioRows, f.Key, f.Seconds);
+        (_s.AudioFormat == "mixed" ? AudioMixedRadio : AudioTracksRadio).IsChecked = true;
+        SetupKeyBox(RecordKeyBox, _s.RecordKey);
+        KeepAudioCheck.IsChecked = _s.KeepAudioWithoutGame;
 
         FollowRadio.IsChecked = _s.CaptureMode != "pinned";
         PinnedRadio.IsChecked = _s.CaptureMode == "pinned";
@@ -245,7 +250,10 @@ public partial class SettingsWindow : Window
         box.LostKeyboardFocus += (_, _) => _app.ResumeHotkeys();
     }
 
-    void AddFixedRow(string key, int seconds)
+    void AddFixedRow(string key, int seconds) => AddKeyRow(FixedPanel, _fixedRows, key, seconds);
+    void AddAudioKey_Click(object sender, RoutedEventArgs e) => AddKeyRow(AudioKeyPanel, _audioRows, "", 60);
+
+    void AddKeyRow(StackPanel panel, List<(TextBox key, TextBox secs, FrameworkElement row)> list, string key, int seconds)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
         var kb = new TextBox { Width = 200 };
@@ -255,9 +263,9 @@ public partial class SettingsWindow : Window
         var rm = new Button { Content = "Remove" };
         row.Children.Add(kb); row.Children.Add(sb); row.Children.Add(lbl); row.Children.Add(rm);
         var entry = (kb, sb, (FrameworkElement)row);
-        rm.Click += (_, _) => { FixedPanel.Children.Remove(row); _fixedRows.Remove(entry); };
-        _fixedRows.Add(entry);
-        FixedPanel.Children.Add(row);
+        rm.Click += (_, _) => { panel.Children.Remove(row); list.Remove(entry); };
+        list.Add(entry);
+        panel.Children.Add(row);
     }
 
     void AddFixed_Click(object sender, RoutedEventArgs e) => AddFixedRow("", 30);
@@ -320,7 +328,13 @@ public partial class SettingsWindow : Window
         s.ExtendWindowSeconds = Num(ExtendWindowBox, "Extend window", 5, 600);
         s.FixedKeys = _fixedRows.Where(r => r.key.Text != "")
                                 .Select(r => new FixedKey { Key = r.key.Text, Seconds = Num(r.secs, "A fixed key's seconds", 1, 7200) }).ToList();
-        var allKeys = new[] { s.TapKey, s.ExtendKey, s.BookmarkKey, s.ShareKey }.Concat(s.FixedKeys.Select(f => f.Key)).Where(k => k != "").ToList();
+        s.AudioKeys = _audioRows.Where(r => r.key.Text != "")
+                                .Select(r => new FixedKey { Key = r.key.Text, Seconds = Num(r.secs, "An audio key's seconds", 1, 7200) }).ToList();
+        s.AudioFormat = AudioMixedRadio.IsChecked == true ? "mixed" : "tracks";
+        s.RecordKey = RecordKeyBox.Text;
+        s.KeepAudioWithoutGame = KeepAudioCheck.IsChecked == true;
+        var allKeys = new[] { s.TapKey, s.ExtendKey, s.BookmarkKey, s.ShareKey, s.RecordKey }.Concat(s.FixedKeys.Select(f => f.Key))
+                      .Concat(s.AudioKeys.Select(f => f.Key)).Where(k => k != "").ToList();
         foreach (var dup in allKeys.GroupBy(k => k, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             errors.Add($"{dup.Key} is used for more than one thing.");
 

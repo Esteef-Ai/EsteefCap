@@ -21,6 +21,8 @@ public static class Sounds
     public static void Started() => Play((660, 80), (0, 30), (990, 80));
     public static void Mark() => Play((1175, 60), (0, 25), (1568, 90));
     public static void Shared() => Play((880, 90), (0, 25), (1175, 90), (0, 25), (1568, 140));
+    /// <summary>Forward recording started: two low notes going up (the stop is the usual saved chime).</summary>
+    public static void RecordStart() => Play((392, 120), (0, 40), (523, 180));
 
     /// <summary>Saved, but less than asked (the game had only just started, or the buffer is shorter): a lower chime and "only N seconds".</summary>
     public static void SavedShort(double seconds)

@@ -19,6 +19,8 @@ public sealed class ClipRow
     public string When { get; init; } = "";
     public string Facts { get; set; } = "";
     public ImageSource? Thumb { get; set; }
+    public bool IsAudio => ClipTools.IsAudioFile(Path);
+    public string Glyph => IsAudio ? "\u266A" : "";
 }
 
 /// <summary>The clip library: moments to save, saved clips with thumbnails, a player, trim, rename, copy, delete, share.</summary>
@@ -40,6 +42,8 @@ public partial class LibraryWindow : Window
         InitializeComponent();
         _app = app;
         Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(App.MakeIcon().Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        ExportHow.Items.Add("Separate tracks (.m4a)"); ExportHow.Items.Add("Mixed into one (.mp3)");
+        ExportHow.SelectedIndex = S.AudioFormat == "mixed" ? 1 : 0;
         foreach (var w in new[] { "Center", "Left", "Right" }) VerticalWhere.Items.Add(w);
         VerticalWhere.SelectedIndex = 0;
         _tick.Tick += (_, _) => UpdateTime();
@@ -119,7 +123,8 @@ public partial class LibraryWindow : Window
     async Task LoadClipsAsync(string? select = null)
     {
         var files = Directory.Exists(S.ClipFolder)
-            ? Directory.EnumerateFiles(S.ClipFolder, "*.mp4", SearchOption.AllDirectories).Select(f => new FileInfo(f))
+            ? Directory.EnumerateFiles(S.ClipFolder, "*.*", SearchOption.AllDirectories)
+                       .Where(f => f.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) || ClipTools.IsAudioFile(f)).Select(f => new FileInfo(f))
                        .OrderByDescending(f => f.LastWriteTime).Take(300).ToList()
             : new List<FileInfo>();
         var rows = files.Select(f => new ClipRow
@@ -127,14 +132,14 @@ public partial class LibraryWindow : Window
             Path = f.FullName,
             Game = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(f.FullName)!) is var d && !string.Equals(d, System.IO.Path.GetFileName(S.ClipFolder.TrimEnd('\\')), StringComparison.OrdinalIgnoreCase)
                    ? d! : System.IO.Path.GetFileNameWithoutExtension(f.Name),
-            When = $"{f.LastWriteTime:ddd d MMM, HH:mm} · {System.IO.Path.GetFileNameWithoutExtension(f.Name).Split('_').Last()}",
-            Facts = $"{f.Length / 1e6:F0} MB{(f.Name.Contains("_vertical") ? " · vertical" : f.Name.Contains("_trim") ? " · trimmed" : "")}",
+            When = $"{f.LastWriteTime:ddd d MMM, HH:mm} · {System.IO.Path.GetFileNameWithoutExtension(f.Name).Split('_').Where(p => p != "audio").Last()}",
+            Facts = $"{(f.Length < 1e6 ? $"{f.Length / 1e3:F0} KB" : $"{f.Length / 1e6:F0} MB")}{(ClipTools.IsAudioFile(f.Name) ? " · sound only" : "")}{(f.Name.Contains("_vertical") ? " · vertical" : f.Name.Contains("_trim") ? " · trimmed" : "")}",
         }).ToList();
         ClipList.ItemsSource = rows;
         if (select != null) ClipList.SelectedItem = rows.FirstOrDefault(r => string.Equals(r.Path, select, StringComparison.OrdinalIgnoreCase));
         // Thumbnails in the background (first time per file takes a moment; then cached).
         string ff = Ffmpeg;
-        foreach (var r in rows)
+        foreach (var r in rows.Where(x => !x.IsAudio))
         {
             string jpg = await Task.Run(() => ClipTools.Thumbnail(ff, r.Path));
             if (jpg == "") continue;
@@ -153,6 +158,10 @@ public partial class LibraryWindow : Window
         TitleText.Text = System.IO.Path.GetFileName(r.Path);
         NameBox.Text = System.IO.Path.GetFileNameWithoutExtension(r.Path);
         Tools.IsEnabled = true;
+        // Sound-only files: no picture tools.
+        var vis = r.IsAudio ? Visibility.Collapsed : Visibility.Visible;
+        ExportPanel.Visibility = vis; SharePanel.Visibility = vis; ShareHead.Visibility = vis; ShareHint.Visibility = vis;
+        AudioGlyph.Visibility = r.IsAudio ? Visibility.Visible : Visibility.Collapsed;
         Player.Stop(); _playing = false; PlayButton.Content = "Play";
         Player.Source = new Uri(r.Path);
         Player.Play(); Player.Pause();            // load the first frame
@@ -206,7 +215,7 @@ public partial class LibraryWindow : Window
         string name = NameBox.Text.Trim();
         foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
         if (name == "") return;
-        string dest = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_sel.Path)!, name + ".mp4");
+        string dest = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_sel.Path)!, name + System.IO.Path.GetExtension(_sel.Path));
         if (File.Exists(dest)) { Status("A clip with that name already exists."); return; }
         Player.Close(); Player.Source = null;
         try { File.Move(_sel.Path, dest); _sel = null; Status("Renamed."); _ = LoadClipsAsync(dest); }
@@ -233,6 +242,16 @@ public partial class LibraryWindow : Window
         if (ClipTools.ToRecycleBin(p)) Status($"Moved {System.IO.Path.GetFileName(p)} to the Recycle Bin.");
         else Status("Could not delete it (is it open somewhere?).");
         _ = LoadClipsAsync();
+    }
+
+    async void ExportAudio_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel == null) return;
+        bool mixed = ExportHow.SelectedIndex == 1;
+        Status("Exporting the sound…");
+        string ff = Ffmpeg, src = _sel.Path;
+        var (ok, path, msg) = await Task.Run(() => ClipTools.ExportAudio(ff, src, mixed));
+        if (ok) { Status($"Saved {System.IO.Path.GetFileName(path)}"); await LoadClipsAsync(path); } else Status("Export failed: " + msg);
     }
 
     async void Vertical_Click(object sender, RoutedEventArgs e)

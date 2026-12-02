@@ -60,7 +60,15 @@ public sealed class AppSettings
     public string ExtendKey { get; set; } = "Ctrl+F12";
     public int ExtendWindowSeconds { get; set; } = 30;
     public string BookmarkKey { get; set; } = "Ctrl+F8";
-    public string ShareKey { get; set; } = "";                    // save the default length and post it to Discord
+    public string ShareKey { get; set; } = "";
+    /// <summary>Audio-only keys: save the last N seconds of sound, no picture.</summary>
+    public List<FixedKey> AudioKeys { get; set; } = new() { new FixedKey { Key = "Ctrl+Shift+F10", Seconds = 60 } };
+    /// <summary>"tracks" = one .m4a with each track kept apart; "mixed" = one .mp3 with everything mixed.</summary>
+    public string AudioFormat { get; set; } = "tracks";
+    /// <summary>Keep voice chat and mic in the buffer while no game is running (for audio-only saves). Off = only as far back as the video.</summary>
+    public bool KeepAudioWithoutGame { get; set; } = false;
+    /// <summary>Start / stop recording the window in front (not retroactive, any length).</summary>
+    public string RecordKey { get; set; } = "Ctrl+F7";                    // save the default length and post it to Discord
 
     // Voice commands ("Cap, clip that"), heard on the mic only, recognised offline by Windows
     public bool VoiceCommands { get; set; } = false;

@@ -14,8 +14,9 @@
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="16,14,16,6">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Clips" FontSize="20" FontWeight="SemiBold"/>
-                        <TextBlock Text="  EsteefCap by Esteef.Ai" FontSize="12" Foreground="{StaticResource Brass}" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                        <Image Source="{StaticResource Mark}" Width="38" Height="38" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Clips" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock Text="  EsteefCap by Esteef.Ai" FontSize="12" Foreground="{StaticResource Brass}" VerticalAlignment="Center" Margin="0,5,0,0"/>
                     </StackPanel>
                     <TextBlock Style="{StaticResource Head}" Text="Moments" Margin="0,10,0,2"/>
                     <TextBlock x:Name="MomentsHint" Style="{StaticResource Hint}"
@@ -51,7 +52,10 @@
                         <DataTemplate>
                             <DockPanel>
                                 <Border DockPanel.Dock="Left" Width="128" Height="72" Background="#111" CornerRadius="3" Margin="0,0,10,0">
-                                    <Image Source="{Binding Thumb}" Stretch="UniformToFill"/>
+                                    <Grid>
+                                        <TextBlock Text="{Binding Glyph}" FontSize="30" Foreground="{StaticResource Brass}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Image Source="{Binding Thumb}" Stretch="UniformToFill"/>
+                                    </Grid>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Game}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
@@ -92,10 +96,15 @@
                     <Button Content="Show in folder" Click="Show_Click"/>
                     <Button Content="Delete (Recycle Bin)" Click="Delete_Click"/>
                 </WrapPanel>
+                <WrapPanel x:Name="ExportPanel" Margin="0,6,0,0">
+                    <TextBlock Text="Sound only:" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="ExportHow" Width="230" Margin="0,2,8,2"/>
+                    <Button Content="Export audio" Click="ExportAudio_Click"/>
+                </WrapPanel>
 
                 <!-- share -->
-                <TextBlock Style="{StaticResource Head}" Text="Share"/>
-                <WrapPanel>
+                <TextBlock x:Name="ShareHead" Style="{StaticResource Head}" Text="Share"/>
+                <WrapPanel x:Name="SharePanel">
                     <Button x:Name="DiscordButton" Content="Share to Discord" Style="{StaticResource Primary}" Click="Discord_Click"/>
                     <TextBlock Text="Vertical (Shorts / TikTok):" Margin="8,0,8,0"/>
                     <ComboBox x:Name="VerticalWhere" Width="110" Margin="0,2,8,2"/>
@@ -114,8 +123,11 @@
                 </DockPanel>
             </StackPanel>
             <Border Background="Black" CornerRadius="4" Margin="0,10,0,0">
+                <Grid>
+                <TextBlock x:Name="AudioGlyph" Text="&#x266A;" FontSize="96" Foreground="{StaticResource BrassDim}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
                 <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Stop" ScrubbingEnabled="True"
                               MediaOpened="Player_MediaOpened" MediaEnded="Player_MediaEnded"/>
+                </Grid>
             </Border>
         </DockPanel>
     </Grid>

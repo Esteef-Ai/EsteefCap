@@ -1,6 +1,6 @@
 # Testing EsteefCap
 
-Thanks for testing. This is an early build (0.2.0): it works on the developer's PC, and your PC is the real test.
+Thanks for testing. This is an early build (0.3.0): it works on the developer's PC, and your PC is the real test.
 
 ## What you need
 
@@ -10,9 +10,9 @@ Thanks for testing. This is an early build (0.2.0): it works on the developer's 
 
 ## Install
 
-**Already on 0.1.x?** Quit it from the tray, unzip 0.2.0 over the old folder (or anywhere), and start it: your settings are kept. From 0.2.0 on, right-click the tray icon, then **Check for updates** installs new versions for you.
+**Already on 0.2.0?** Right-click the tray icon, then **Check for updates**. **On 0.1.x?** Quit it from the tray, unzip 0.3.0 over the old folder (or anywhere), and start it: your settings are kept. From 0.2.0 on, right-click the tray icon, then **Check for updates** installs new versions for you.
 
-1. Download **`EsteefCap-0.2.0-portable.zip`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases) (143 MB).
+1. Download **`EsteefCap-0.3.0-portable.zip`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases) (143 MB).
 2. Unzip it anywhere, for example to your Desktop. You get an `EsteefCap` folder: **keep it together**, because `EsteefCap.exe` needs the `ffmpeg` folder beside it. Double-click `EsteefCap.exe`.
 3. Windows may say *"Windows protected your PC"* because the exe isn't signed yet. Click **More info**, then **Run anyway**.
 4. EsteefCap sits in the **system tray** (the icons by the clock; you may need to click the `^` arrow). The first start opens the settings window.
@@ -32,9 +32,18 @@ Thanks for testing. This is an early build (0.2.0): it works on the developer's 
 | **Ctrl+F11** | Last 5 minutes |
 | **Ctrl+F12** (extend) | Within 30 s after a save: makes that clip 15 s longer backwards (press more for more) |
 | **Ctrl+F8** (bookmark) | Marks the moment; save it later from *Clips and moments* |
+| **Ctrl+Shift+F10** (audio only) | Last 60 s of sound, no picture (.m4a with separate tracks, or a mixed .mp3: Hotkeys tab) |
+| **Ctrl+F7** (record from now) | Starts recording the window in front; press again to stop and save. Red dot on the tray icon meanwhile |
 | *(no key yet)* clip and share | Set one under *Hotkeys* to save and post to Discord in one press |
 
 You can change all of these in the settings. Sounds: **tick** = key counted, **chime** (and a voice saying the length) = saved, **two rising notes** = bookmarked, **three rising notes** = posted to Discord, **three beeps** = buffer limit, **low tone** = could not save. If you ask for more than has been recorded so far, the voice says "only N seconds".
+
+## New in 0.3.0
+
+- **Audio-only keys** and **Export audio** in *Clips and moments* (separate tracks or one mixed MP3).
+- **Keep voice chat and mic when no game is running** (*Audio* tab, off by default) so an audio-only key can save a Discord conversation without a game.
+- **Record from now** (Ctrl+F7): the window in front, or the whole screen when you're on the desktop, until you press it again. The game you're playing is recorded without the mouse pointer; other windows show it. The window's own sound goes on the first track. Starting sound: two low notes going up; stopping: the usual chime.
+- The app's windows have a new mark: a monitor with Philibert on the screen and a record button.
 
 ## New in 0.2.0
 
@@ -71,7 +80,10 @@ Other things under **right-click tray icon, then Logs**:
 | Open log folder | `%APPDATA%\EsteefCap` (log, older log, settings) |
 | Open buffer folder | The rolling recording (deleted and refilled all the time) |
 
-## Known limits in 0.2.0
+## Known limits in 0.3.0
+
+- Record from now: if a game restarts its capture during a recording (window resized, or it crashed and came back), only the part after that is saved. A window that is resized keeps its first size (scaled to fit).
+- Recording another window while a game is also running records that window's picture, but not its sound (the game keeps its track).
 
 - AMD, Intel and the Windows (Media Foundation) encoder are untested on real AMD/Intel cards.
 - Voice commands are English only and need the Windows English speech recogniser (most English Windows installs have it; the *Voice* tab says if it's missing).

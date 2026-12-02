@@ -17,13 +17,26 @@ public sealed record ClipResult(bool Ok, string Path, double Seconds, string Mes
 /// </summary>
 public sealed class ClipSaver
 {
-    readonly ChunkIndex _index;
+    readonly ChunkIndex _index, _audioIndex;
     readonly Func<string> _ffmpeg;
     readonly HashSet<string> _held = new();
     readonly SemaphoreSlim _one = new(1, 1);
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    public ClipSaver(ChunkIndex index, Func<string> ffmpeg) { _index = index; _ffmpeg = ffmpeg; }
+    /// <summary><paramref name="audioIndex"/>: where the audio chunks are, when the video comes from elsewhere (a forward recording).</summary>
+    /// <param name="probeFirst">Read the first chunk's real start from the file instead of dropping it (a forward recording
+    /// needs its first second; the buffer can afford to drop it).</param>
+    public ClipSaver(ChunkIndex index, Func<string> ffmpeg, ChunkIndex? audioIndex = null, bool probeFirst = false)
+    { _index = index; _audioIndex = audioIndex ?? index; _ffmpeg = ffmpeg; _probeFirst = probeFirst; }
+    readonly bool _probeFirst;
+
+    /// <summary>The first timestamp in a chunk (seconds on the shared clock, thanks to -copyts), or NaN.</summary>
+    double FirstPts(string ts)
+    {
+        var (_, err) = Run(_ffmpeg(), new[] { "-hide_banner", "-i", ts });
+        var m = System.Text.RegularExpressions.Regex.Match(err, @"start: (-?\d+(\.\d+)?)");
+        return m.Success ? double.Parse(m.Groups[1].Value, Inv) : double.NaN;
+    }
 
     public bool IsHeld(Chunk c) { lock (_held) return _held.Contains(c.Path); }
 
@@ -38,7 +51,7 @@ public sealed class ClipSaver
             // The chunk that holds the press closes within ~1 s; wait for it (longer if the game paused drawing).
             var sw = Stopwatch.StartNew();
             bool hasAudio = trackNames.Count > 0;
-            while (sw.ElapsedMilliseconds < 3000 && (_index.VideoEnd < end || (hasAudio && _index.AudioEnd < end)))
+            while (sw.ElapsedMilliseconds < 3000 && (_index.VideoEnd < end || (hasAudio && _audioIndex.AudioEnd < end)))
                 await Task.Delay(100);
 
             double start = end - seconds;
@@ -47,11 +60,23 @@ public sealed class ClipSaver
             int session = overlap[^1].Session;                          // a clip never spans a capture restart
             var vids = overlap.Where(c => c.Session == session).ToList();
             // The segment list gives the first chunk of a capture a start of 0, not its real start; skip it when we can.
-            if (vids.Count > 1 && vids[0].Path.EndsWith("_000000.ts")) vids.RemoveAt(0);
+            if (vids.Count > 1 && vids[0].Path.EndsWith("_000000.ts"))
+            {
+                // The file's timestamps carry the MPEG-TS mux delay; the second chunk (whose start is listed right) measures it.
+                double real = double.NaN;
+                if (_probeFirst)
+                {
+                    double p0 = FirstPts(vids[0].Path), p1 = FirstPts(vids[1].Path), delay = p1 - vids[1].Start;
+                    real = p0 - delay;
+                    Log.Write($"save: first chunk starts at {real:F3} (file {p0:F3}, mux delay {delay:F3}, listed end {vids[0].End:F3})");
+                }
+                if (real > 0 && real < vids[0].End) vids[0] = vids[0] with { Start = real };
+                else vids.RemoveAt(0);
+            }
             double vStart = vids[0].Start;
             double vEnd = Math.Min(end, vids[^1].End);
             // One audio chunk early: the tracks interleave a little out of step, so a track's first packets can sit in the chunk before.
-            var auds = hasAudio ? _index.Audio.Where(c => c.End > vStart - 1.5 && c.Start < vEnd).ToList() : new List<Chunk>();
+            var auds = hasAudio ? _audioIndex.Audio.Where(c => c.End > vStart - 1.5 && c.Start < vEnd).ToList() : new List<Chunk>();
             used.AddRange(vids); used.AddRange(auds);
             lock (_held) foreach (var c in used) _held.Add(c.Path);
 
@@ -81,6 +106,45 @@ public sealed class ClipSaver
             Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
             File.Move(mp4, outPath, overwrite: true);
             return new ClipResult(true, outPath, vEnd - vStart, "");
+        }
+        catch (Exception e) { return new ClipResult(false, "", 0, e.Message); }
+        finally
+        {
+            lock (_held) foreach (var c in used) _held.Remove(c.Path);
+            try { Directory.Delete(tmp, true); } catch { }
+            _one.Release();
+        }
+    }
+
+    /// <summary>Saves [end - seconds, end] of sound only: an .m4a with the tracks kept apart, or (mixed) one .mp3.</summary>
+    public async Task<ClipResult> SaveAudioAsync(double end, double seconds, string outPath, string tempFolder, IReadOnlyList<string> trackNames, bool mixed)
+    {
+        await _one.WaitAsync();
+        List<Chunk> used = new();
+        string tmp = Path.Combine(tempFolder, $"save_{Guid.NewGuid():N}");
+        try
+        {
+            if (trackNames.Count == 0) return new ClipResult(false, "", 0, "no audio tracks are turned on (Settings > Audio)");
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 3000 && _audioIndex.AudioEnd < end) await Task.Delay(100);
+            double start = end - seconds;
+            var auds = _audioIndex.Audio.Where(c => c.End > start - 1.5 && c.Start < end).ToList();
+            if (auds.Count == 0) return new ClipResult(false, "", 0, "no audio in the buffer for that time");
+            used.AddRange(auds);
+            lock (_held) foreach (var c in used) _held.Add(c.Path);
+            Directory.CreateDirectory(tmp);
+            string ats = Path.Combine(tmp, "a.ts"), outTmp = Path.Combine(tmp, "out" + Path.GetExtension(outPath));
+            Join(auds, ats);
+            double from = Math.Max(start, auds[0].Start), to = Math.Min(end, auds[^1].End), len = to - from;
+            if (len < 0.5) return new ClipResult(false, "", 0, "less than half a second of audio for that time");
+            var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-ss", F(from - auds[0].Start), "-t", F(len), "-i", ats };
+            args.AddRange(ClipTools.AudioOutArgs(trackNames, mixed));
+            args.Add(outTmp);
+            var (code, err) = Run(_ffmpeg(), args);
+            if (code != 0 || !File.Exists(outTmp)) return new ClipResult(false, "", 0, $"ffmpeg failed: {err}");
+            Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+            File.Move(outTmp, outPath, overwrite: true);
+            return new ClipResult(true, outPath, len, "");
         }
         catch (Exception e) { return new ClipResult(false, "", 0, e.Message); }
         finally

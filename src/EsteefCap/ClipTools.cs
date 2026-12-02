@@ -15,7 +15,10 @@ using System.Threading.Tasks;
 namespace EsteefCap;
 
 /// <summary>Probe facts about a saved clip.</summary>
-public sealed record ClipInfo(double Seconds, int Width, int Height, int AudioTracks, long Bytes);
+public sealed record ClipInfo(double Seconds, int Width, int Height, int AudioTracks, long Bytes, IReadOnlyList<string>? Names = null)
+{
+    public IReadOnlyList<string> TrackNames => Names ?? Array.Empty<string>();
+}
 
 /// <summary>What happens to a saved clip afterwards: thumbnails, trim, vertical, Discord, ClipMint, Recycle Bin, clipboard.</summary>
 public static class ClipTools
@@ -39,7 +42,16 @@ public static class ClipTools
         var v = System.Text.RegularExpressions.Regex.Match(err, @"Video: .*?, (\d{2,5})x(\d{2,5})");
         if (v.Success) { w = int.Parse(v.Groups[1].Value); h = int.Parse(v.Groups[2].Value); }
         a = System.Text.RegularExpressions.Regex.Matches(err, @"Stream #\d+:\d+.*?: Audio:").Count;
-        return new ClipInfo(secs, w, h, a, new FileInfo(file).Length);
+        // Track names: the "title" in each audio stream's metadata block.
+        var names = new List<string>();
+        foreach (var block in err.Split("Stream #").Skip(1).Where(b => b.Contains(": Audio:")))
+        {
+            // MP4 / M4A show the name as handler_name ("SoundHandler" when none was set); MPEG-TS and MP3 as title.
+            var t = System.Text.RegularExpressions.Regex.Match(block, @"^\s*(title|handler_name)\s*:\s*(.+?)\s*$", System.Text.RegularExpressions.RegexOptions.Multiline);
+            string n = t.Success ? t.Groups[2].Value : "";
+            names.Add(n == "" || n == "SoundHandler" ? $"Track {names.Count + 1}" : n);
+        }
+        return new ClipInfo(secs, w, h, a, new FileInfo(file).Length, names);
     }
 
     /// <summary>A cached 320 px JPEG from one second in.</summary>
@@ -58,7 +70,7 @@ public static class ClipTools
     /// <summary>Copies [from, to] (seconds) into a new file without re-encoding. Cuts land on the nearest keyframe (every second).</summary>
     public static (bool ok, string path, string msg) Trim(string ffmpeg, string file, double from, double to)
     {
-        string outp = Unique(Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file) + "_trim.mp4"));
+        string outp = Unique(Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file) + "_trim" + Path.GetExtension(file)));
         var (code, err) = Run(ffmpeg, new[] { "-hide_banner", "-loglevel", "error", "-y", "-ss", F(from), "-to", F(to), "-i", file,
                                                "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", outp });
         return code == 0 && File.Exists(outp) ? (true, outp, "") : (false, "", err);
@@ -76,6 +88,36 @@ public static class ClipTools
         if (info.AudioTracks > 0) args.AddRange(new[] { "-map", "[a]", "-c:a", "aac", "-b:a", "160k" });
         args.AddRange(Encoders.FileArgs(encoder, 12000));
         args.AddRange(new[] { "-movflags", "+faststart", outp });
+        var (code, err) = Run(ffmpeg, args);
+        return code == 0 && File.Exists(outp) ? (true, outp, "") : (false, "", err);
+    }
+
+    /// <summary>Output options for sound only, from input 0: every track copied apart (with names), or all mixed into one MP3.</summary>
+    public static List<string> AudioOutArgs(IReadOnlyList<string> trackNames, bool mixed)
+    {
+        int n = Math.Max(1, trackNames.Count);
+        if (mixed)
+            return new List<string> { "-filter_complex", MixFilter(n)[1..], "-map", "[a]", "-c:a", "libmp3lame", "-b:a", "192k",
+                                      "-metadata", "comment=EsteefCap by Esteef.Ai" };
+        var a = new List<string> { "-map", "0:a", "-c", "copy", "-metadata", "comment=EsteefCap by Esteef.Ai" };
+        for (int i = 0; i < trackNames.Count; i++)
+            a.AddRange(new[] { $"-metadata:s:a:{i}", $"title={trackNames[i]}", $"-metadata:s:a:{i}", $"handler_name={trackNames[i]}",
+                               $"-disposition:a:{i}", i == 0 ? "default" : "0" });
+        return a;
+    }
+
+    public static bool IsAudioFile(string path) => path.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The sound of a saved clip as its own file next to it: .m4a with the tracks apart (no re-encode) or a mixed .mp3.</summary>
+    public static (bool ok, string path, string msg) ExportAudio(string ffmpeg, string file, bool mixed)
+    {
+        var info = Probe(ffmpeg, file);
+        if (info.AudioTracks == 0) return (false, "", "this clip has no sound");
+        var names = Enumerable.Range(0, info.AudioTracks).Select(i => i < info.TrackNames.Count ? info.TrackNames[i] : $"Track {i + 1}").ToList();
+        string outp = Unique(Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file) + (mixed ? "_audio.mp3" : "_audio.m4a")));
+        var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-i", file };
+        args.AddRange(AudioOutArgs(names, mixed));
+        args.Add(outp);
         var (code, err) = Run(ffmpeg, args);
         return code == 0 && File.Exists(outp) ? (true, outp, "") : (false, "", err);
     }

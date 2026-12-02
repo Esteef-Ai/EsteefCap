@@ -26,6 +26,11 @@ public static class SelfTest
         void Say(string s) { report.AppendLine(s); Log.Write("selftest: " + s); }
         string dir = AppSettings.DataFolder;
         Directory.CreateDirectory(dir);
+        if (args.Contains("--record-test"))
+        {
+            try { await RecordTestAsync(args, Say); } catch (Exception ex) { Say($"ERROR {ex}"); }
+            goto done;
+        }
         if (args.Contains("--features-test"))
         {
             try { await FeaturesTestAsync(args, Say); } catch (Exception ex) { Say($"ERROR {ex}"); }
@@ -262,6 +267,113 @@ public static class SelfTest
 
         http.Stop();
         say($"features test: {pass} passed, {fail} failed");
+    }
+
+    /// <summary>0.3 features against SyncTarget with a 20 s buffer: audio-only saves (tracks / mixed), audio export, a forward
+    /// recording longer than the buffer (game path), a non-game window (own capture, cursor, its sound), a still window (Notepad),
+    /// and how much sound is kept without a game (off / on).</summary>
+    static async Task RecordTestAsync(List<string> args, Action<string> say)
+    {
+        string dir = AppSettings.DataFolder;
+        int pass = 0, fail = 0;
+        void Check(bool ok, string what) { if (ok) pass++; else fail++; say($"{(ok ? "PASS" : "FAIL")}  {what}"); }
+        var s = new AppSettings
+        {
+            BufferFolder = Path.Combine(dir, "buffer"), ClipFolder = Path.Combine(dir, "clips"),
+            CaptureMode = "pinned", PinnedExe = Arg(args, "--exe", "SyncTarget.exe"), BufferSeconds = 20,
+            VoiceTrack = false, MicTrack = false, SpeakLength = false, Volume = 20, HighlightSuggestions = false,
+            KeepAudioWithoutGame = false, AudioFormat = "tracks",
+        };
+        using var e = new Engine(s);
+        var sw = Stopwatch.StartNew();
+        e.Start();
+        while (!e.Status.StartsWith("Recording") && sw.Elapsed.TotalSeconds < 15) await Task.Delay(200);
+        Check(e.Status.StartsWith("Recording"), $"recording ({e.Status})");
+        await Task.Delay(25000);
+        string ff = e.Ffmpeg;
+        string Desc(string p) { var i = ClipTools.Probe(ff, p); return $"{Path.GetFileName(p)}: {i.Seconds:F1} s, {i.Width}x{i.Height}, {i.AudioTracks} audio [{string.Join(", ", i.TrackNames)}]"; }
+
+        // 1. audio only
+        var a1 = await e.SaveAudioAsync(Clock.Now, 10);
+        var i1 = a1.Ok ? ClipTools.Probe(ff, a1.Path) : null;
+        Check(a1.Ok && a1.Path.EndsWith(".m4a") && i1!.Width == 0 && i1.AudioTracks == 1 && Math.Abs(i1.Seconds - 10) < 0.6, "audio key, tracks: " + (a1.Ok ? Desc(a1.Path) : a1.Message));
+        s.AudioFormat = "mixed";
+        var a2 = await e.SaveAudioAsync(Clock.Now, 10);
+        var i2 = a2.Ok ? ClipTools.Probe(ff, a2.Path) : null;
+        Check(a2.Ok && a2.Path.EndsWith(".mp3") && i2!.AudioTracks == 1 && Math.Abs(i2.Seconds - 10) < 0.6, "audio key, mixed: " + (a2.Ok ? Desc(a2.Path) : a2.Message));
+        // 2. export the sound of a clip
+        var c = await e.SaveAsync(Clock.Now, 10);
+        var x1 = ClipTools.ExportAudio(ff, c.Path, false);
+        var x2 = ClipTools.ExportAudio(ff, c.Path, true);
+        Check(x1.ok && ClipTools.Probe(ff, x1.path) is { Width: 0, AudioTracks: 1 } xi && xi.TrackNames[0] == "Game", "export tracks: " + (x1.ok ? Desc(x1.path) : x1.msg));
+        Check(x2.ok && x2.path.EndsWith(".mp3") && ClipTools.Probe(ff, x2.path).AudioTracks == 1, "export mixed: " + (x2.ok ? Desc(x2.path) : x2.msg));
+
+        // 3. forward recording of the game in the buffer, longer than the 20 s buffer
+        var target = Native.Windows().Where(w => string.Equals(w.Exe, s.PinnedExe, StringComparison.OrdinalIgnoreCase)).OrderByDescending(w => w.Width * w.Height).First();
+        var done = new System.Threading.SemaphoreSlim(0); ClipResult? last = null;
+        e.ClipFinished += r => { last = r; done.Release(); };
+        e.RecordToggle(target.Hwnd);
+        Check(e.IsRecording, $"forward recording started on {e.RecordingName}");
+        await Task.Delay(35000);
+        e.RecordToggle(null);
+        await done.WaitAsync(TimeSpan.FromSeconds(60));
+        Check(last is { Ok: true } && Math.Abs(last.Seconds - 35) < 2, "game forward recording, 35 s with a 20 s buffer: " + (last?.Ok == true ? Desc(last.Path) : last?.Message));
+        say($"      measure: {last?.Path}");
+
+        // 4. the same window as a non-game window (engine paused): own capture with the cursor, its sound on track 1
+        e.Paused = true;
+        await Task.Delay(1500);
+        e.RecordToggle(target.Hwnd);
+        await Task.Delay(15000);
+        e.RecordToggle(null);
+        await done.WaitAsync(TimeSpan.FromSeconds(60));
+        var wi = last?.Ok == true ? ClipTools.Probe(ff, last.Path) : null;
+        Check(wi != null && Math.Abs(wi.Seconds - 15) < 2 && wi.TrackNames.FirstOrDefault() == "Window sound", "window forward recording: " + (wi != null ? Desc(last!.Path) : last?.Message));
+        say($"      measure: {last?.Path}");
+
+        // 5. a still window: one of our own (never someone else's app: it could show their documents)
+        var still = new System.Windows.Window
+        {
+            Title = "EsteefCap still-window test", Width = 640, Height = 360, Left = 80, Top = 80, ShowActivated = false,
+            Background = System.Windows.Media.Brushes.DimGray,
+            Content = new System.Windows.Controls.TextBlock { Text = "This window does not change.", FontSize = 28, Margin = new System.Windows.Thickness(30) },
+        };
+        still.Show();
+        await Task.Delay(1500);
+        var sh = new System.Windows.Interop.WindowInteropHelper(still).Handle;
+        e.RecordToggle(sh);
+        await Task.Delay(8000);
+        e.RecordToggle(null);
+        await done.WaitAsync(TimeSpan.FromSeconds(60));
+        Check(last is { Ok: true } && Math.Abs(last.Seconds - 8) < 2, "still window: " + (last?.Ok == true ? Desc(last.Path) : last?.Message));
+        still.Close();
+
+        // 5b. the whole screen (what "on the desktop" records). It shows the tester's screen, so the file is only
+        // measured and then deleted at once.
+        e.RecordToggle(IntPtr.Zero);
+        await Task.Delay(4000);
+        e.RecordToggle(null);
+        await done.WaitAsync(TimeSpan.FromSeconds(60));
+        if (last is { Ok: true })
+        {
+            var di = ClipTools.Probe(ff, last.Path);
+            Check(Math.Abs(di.Seconds - 4) < 1.5 && di.Width >= 640 && di.TrackNames.FirstOrDefault() == "Desktop sound",
+                  $"whole screen: {di.Seconds:F1} s, {di.Width}x{di.Height}, [{string.Join(", ", di.TrackNames)}] (file deleted)");
+            try { File.Delete(last.Path); } catch { }
+        }
+        else Check(false, "whole screen: " + last?.Message);
+
+        // 6. sound without a game: off = only the last ~10 s; on = the buffer
+        while (e.OldestBuffered < double.PositiveInfinity && sw.Elapsed.TotalMinutes < 5) await Task.Delay(1000);
+        await Task.Delay(3000);
+        var n1 = await e.SaveAudioAsync(Clock.Now, 20);
+        Check(n1.Ok && n1.Seconds < 13, $"no game, keep off: asked 20 s, got {n1.Seconds:F1} s");
+        s.KeepAudioWithoutGame = true;
+        await Task.Delay(22000);
+        var n2 = await e.SaveAudioAsync(Clock.Now, 20);
+        Check(n2.Ok && n2.Seconds > 19, $"no game, keep on: asked 20 s, got {n2.Seconds:F1} s");
+
+        say($"record test: {pass} passed, {fail} failed");
     }
 
     /// <summary>The updater against the real GitHub releases, pretending to be 0.1.0; installs into a scratch folder.</summary>

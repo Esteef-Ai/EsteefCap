@@ -15,8 +15,9 @@
             <Grid>
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="EsteefCap" FontSize="22" FontWeight="SemiBold"/>
-                        <TextBlock Text="  by Esteef.Ai" FontSize="13" Foreground="{StaticResource Brass}" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                        <Image Source="{StaticResource Mark}" Width="44" Height="44" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="EsteefCap" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock Text="  by Esteef.Ai" FontSize="13" Foreground="{StaticResource Brass}" VerticalAlignment="Center" Margin="0,6,0,0"/>
                     </StackPanel>
                     <TextBlock x:Name="StatusText" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/>
                 </StackPanel>
@@ -49,6 +50,24 @@
                         <TextBlock Style="{StaticResource Hint}" Text="One press saves that many seconds."/>
                         <StackPanel x:Name="FixedPanel"/>
                         <Button Content="Add a key" HorizontalAlignment="Left" Click="AddFixed_Click" Margin="0,6,0,0"/>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Audio-only keys"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="One press saves that many seconds of sound, no picture. Works without a game too if &quot;Keep voice chat and mic when no game is running&quot; is on (Audio tab)."/>
+                        <StackPanel x:Name="AudioKeyPanel"/>
+                        <Button Content="Add an audio key" HorizontalAlignment="Left" Click="AddAudioKey_Click" Margin="0,6,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBlock Text="Save as" Margin="0,0,12,0"/>
+                            <RadioButton x:Name="AudioTracksRadio" GroupName="af" Content="Separate tracks (.m4a)" Margin="0,4,16,4"/>
+                            <RadioButton x:Name="AudioMixedRadio" GroupName="af" Content="Mixed into one (.mp3, plays anywhere)"/>
+                        </StackPanel>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Record from now key"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Not retroactive: press once to start recording the window in front (the whole screen if you're on the desktop), press again to stop and save. Any length. The game you're playing is recorded without the mouse pointer; other windows and the desktop with it. The tray icon gets a red dot while recording."/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Key"/>
+                            <TextBox x:Name="RecordKeyBox" Grid.Column="1" Width="200" HorizontalAlignment="Left" Tag="key"/>
+                        </Grid>
 
                         <TextBlock Style="{StaticResource Head}" Text="Extend key"/>
                         <TextBlock Style="{StaticResource Hint}" Text="Saved too little? Press this shortly after a save: each press makes the last clip one tap-step longer, backwards. Its end stays the same and the file is replaced."/>
@@ -172,6 +191,10 @@
                         </StackPanel>
                         <TextBlock x:Name="MicHint" Style="{StaticResource Hint}" Margin="104,0,0,6"/>
                         <CheckBox x:Name="MixTrackCheck" Content="Also a track with everything you hear (full mix)"/>
+
+                        <TextBlock Style="{StaticResource Head}" Text="When no game is running"/>
+                        <CheckBox x:Name="KeepAudioCheck" Content="Keep voice chat and mic when no game is running (for audio-only saves)"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="On: your audio-only keys can save a Discord conversation with no game open, up to the buffer length. Off: outside games, EsteefCap keeps only the last few seconds of sound."/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

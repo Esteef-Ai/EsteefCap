@@ -9,9 +9,11 @@ EsteefCap records your game window into a rolling buffer and saves what *already
 - **Extend key** (default **Ctrl+F12**): saved too little? Press it within 30 s of a save, and the last clip gets one step longer *backwards*. Its end stays the same and the file is replaced.
 - **Separate audio tracks:** game, voice chat (Discord by default) and mic, each its own track, so you can mute yourself afterwards.
 - **No overlay:** you hear a tick per key press, then a chime (and optionally the length, spoken). Nothing is drawn over or injected into the game. Capture uses Windows Graphics Capture; hotkeys use `RegisterHotKey`.
+- **Audio-only keys** (default **Ctrl+Shift+F10** = last 60 s of sound): separate tracks in an .m4a, or everything mixed into an .mp3. Optionally keeps voice chat and mic while no game is running, to save a Discord conversation.
+- **Record from now** (default **Ctrl+F7**): press to start recording the window in front (the whole screen on the desktop), press again to stop. Any length. Games without the mouse pointer, other windows with it, plus the window's own sound. The tray icon gets a red dot while recording.
 - **Bookmark key** (default **Ctrl+F8**): marks the moment without saving; pick it later in *Clips and moments*.
 - **Voice commands** (optional, off by default): "Cap, clip that", "Cap, clip one minute", "Cap, clip and share", "Cap, extend that", "Cap, mark that". Mic only, recognised offline by Windows, and the clip ends where you *started* speaking.
-- **Clips and moments window** (double-click the tray icon): thumbnails, play, trim, rename, copy to clipboard, delete to the Recycle Bin, bookmarks and **loud-moment suggestions** (laughing or shouting on your mic or in voice chat) ready to save.
+- **Clips and moments window** (double-click the tray icon): thumbnails, play, trim, rename, copy to clipboard, delete to the Recycle Bin, export the sound only, bookmarks and **loud-moment suggestions** (laughing or shouting on your mic or in voice chat) ready to save.
 - **Share to Discord** in one step through a channel webhook: shrunk to fit the upload limit, all audio mixed into one track. A *clip and share* key and voice command do it straight from the game.
 - **Vertical 9:16** (left, centre or right crop) for Shorts/TikTok, and *Send to ClipMint* when ClipMint is installed.
 - **Encoders:** NVIDIA NVENC (H.264 / HEVC / AV1), AMD AMF, Intel Quick Sync, or Windows Media Foundation, picked automatically. Per-game FPS, quality or *never record*.
@@ -19,7 +21,7 @@ EsteefCap records your game window into a rolling buffer and saves what *already
 
 ## Status
 
-**0.2.0, December 2026** (pre-release). Tested on Windows 11 with an RTX 5070 Ti:
+**0.3.0, December 2026** (pre-release). Tested on Windows 11 with an RTX 5070 Ti:
 
 | Check | Result |
 |---|---|
@@ -29,6 +31,7 @@ EsteefCap records your game window into a rolling buffer and saves what *already
 | Real game (Civilization VII, 2560×1440) | game still at 237–252 FPS while recording, NVENC 15% |
 | Voice commands (test script, 11 phrases) | 11/11 recognised, speech start timed within 20–45 ms |
 | Features self-test (moments, voice, Discord with 413 retry, vertical, trim, Recycle Bin, loud detector, startup) | 17/17 |
+| Record-from-now and audio self-test (20 s buffer: 35 s game recording, other window, still window, whole screen, audio keys, export, no-game audio) | 12/12; sync +13..+16 ms |
 
 AMD and Intel encoders are written and probed but not yet tested on AMD/Intel hardware: reports welcome.
 
@@ -60,4 +63,4 @@ This publishes the self-contained exe and writes `release/EsteefCap-<version>-po
 
 `EsteefCap.exe --selftest --data <folder> --exe <program.exe>` records a window, makes a fixed clip, a tap clip and an extended clip, and writes `<folder>\selftest.txt`. With `spike\SyncTarget` as the window, `python spike/measure.py <clip>` measures sync and `python spike/endcheck.py <folder>` checks where the tap clip ends.
 
-Add `--features-test` for the 0.2 features (it runs a fake Discord server on 127.0.0.1), `--voice-test` for the voice grammar (spoken by Windows' own voice into the recogniser), or `--updater-test` (pretends to be 0.1.0 and installs the latest release into `<folder>\fake-install`).
+Add `--record-test` for audio-only saves and recording from now (it opens a still window of its own and records the whole screen for 4 s, deleting that file at once), `--features-test` for the 0.2 features (it runs a fake Discord server on 127.0.0.1), `--voice-test` for the voice grammar (spoken by Windows' own voice into the recogniser), or `--updater-test` (pretends to be 0.1.0 and installs the latest release into `<folder>\fake-install`).

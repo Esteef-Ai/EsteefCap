@@ -74,8 +74,10 @@ public partial class App : System.Windows.Application
         _engine.Notice += (title, text) => Dispatcher.BeginInvoke(() => _tray?.ShowBalloonTip(10000, title, text, Forms.ToolTipIcon.Warning));
         _engine.ShareFinished += (ok, msg) => Dispatcher.BeginInvoke(() =>
             _tray?.ShowBalloonTip(ok ? 3000 : 8000, "EsteefCap", ok ? "Posted to Discord." : $"Discord share failed: {msg}", ok ? Forms.ToolTipIcon.Info : Forms.ToolTipIcon.Warning));
+        _engine.RecordingChanged += on => Dispatcher.BeginInvoke(() => UpdateRecording(on));
         _engine.Start();
         RegisterHotkeys();
+        UpdateRecording(false);
         Sounds.Started();
     }
 
@@ -108,6 +110,8 @@ public partial class App : System.Windows.Application
         Reg(Settings.ExtendKey, e.ExtendPressed, "Extend");
         Reg(Settings.BookmarkKey, e.BookmarkPressed, "Bookmark");
         Reg(Settings.ShareKey, e.SharePressed, "Clip and share");
+        foreach (var f in Settings.AudioKeys.Where(f => f.Seconds > 0)) Reg(f.Key, () => e.AudioPressed(f.Seconds), $"Audio {f.Seconds} s");
+        Reg(Settings.RecordKey, e.RecordPressed, "Record");
         if (HotkeyProblems.Count > 0 && _tray != null)
             _tray.ShowBalloonTip(5000, "EsteefCap: hotkey problem", string.Join("\n", HotkeyProblems), Forms.ToolTipIcon.Warning);
     }
@@ -122,6 +126,8 @@ public partial class App : System.Windows.Application
         menu.Items.Add(new Forms.ToolStripMenuItem("Clips and moments…", null, (_, _) => OpenLibrary()) { Font = new Font(menu.Font, System.Drawing.FontStyle.Bold) });
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add("Open clips folder", null, (_, _) => OpenFolder(Settings.ClipFolder));
+        _recordItem = new Forms.ToolStripMenuItem("Record the window in front", null, (_, _) => RecordFromMenu());
+        menu.Items.Add(_recordItem);
         _pauseItem = new Forms.ToolStripMenuItem("Pause recording", null, (_, _) => TogglePause());
         menu.Items.Add(_pauseItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -293,7 +299,31 @@ public partial class App : System.Windows.Application
     }
 
     /// <summary>Tray icon: a brass ring with a rewind mark on charcoal.</summary>
-    public static Icon MakeIcon()
+    Forms.ToolStripMenuItem? _recordItem;
+    Icon? _idleIcon, _recIcon;
+
+    void UpdateRecording(bool on)
+    {
+        if (_tray == null) return;
+        _idleIcon ??= MakeIcon(); _recIcon ??= MakeIcon(recording: true);
+        _tray.Icon = on ? _recIcon : _idleIcon;
+        string key = string.IsNullOrWhiteSpace(Settings.RecordKey) ? "" : $" ({Settings.RecordKey})";
+        if (_recordItem != null)
+            _recordItem.Text = on ? $"Stop recording {_engine?.RecordingName}{key}" : $"Record the window in front{key}";
+        if (on) UpdateStatus($"Recording {_engine?.RecordingName} until you press {Settings.RecordKey} again");
+        else if (_engine != null) UpdateStatus(_engine.Status);
+    }
+
+    async void RecordFromMenu()
+    {
+        if (_engine == null) return;
+        if (_engine.IsRecording) { _engine.RecordPressed(); return; }
+        // The tray menu has focus now: give it a moment to close so the window in front is the one the player was using.
+        await Task.Delay(400);
+        _engine.RecordPressed();
+    }
+
+    public static Icon MakeIcon(bool recording = false)
     {
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
@@ -307,6 +337,12 @@ public partial class App : System.Windows.Application
             g.DrawEllipse(ring, 2.5f, 2.5f, 27, 27);
             g.FillPolygon(mark, new[] { new PointF(15, 9), new PointF(15, 23), new PointF(7, 16) });
             g.FillPolygon(mark, new[] { new PointF(24, 9), new PointF(24, 23), new PointF(16, 16) });
+            if (recording)
+            {
+                using var dot = new SolidBrush(System.Drawing.Color.FromArgb(0xC2, 0x4A, 0x3A));
+                using var edge = new System.Drawing.Pen(System.Drawing.Color.FromArgb(0x1B, 0x1C, 0x1F), 2f);
+                g.FillEllipse(dot, 18, 18, 13, 13); g.DrawEllipse(edge, 18, 18, 13, 13);
+            }
         }
         return Icon.FromHandle(bmp.GetHicon());
     }

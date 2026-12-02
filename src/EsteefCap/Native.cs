@@ -29,6 +29,34 @@ public static class Native
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfoW(IntPtr mon, ref MONITORINFO mi);
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder sb, int max);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT p, uint flags);
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+
+    /// <summary>The desktop itself (wallpaper / icons) or the taskbar: nothing to record but the whole screen.</summary>
+    public static bool IsDesktop(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || hwnd == GetShellWindow()) return true;
+        var sb = new StringBuilder(64); GetClassNameW(hwnd, sb, 64);
+        return sb.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+    }
+
+    [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr rgn, uint flags);
+
+    /// <summary>Asks a window to repaint (same picture). Windows only hands out a new captured frame when a window changes,
+    /// so a still window would give no frames at all: this keeps a forward recording of it going.</summary>
+    public static void Nudge(IntPtr hwnd) => RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0080 /* RDW_INVALIDATE | RDW_ALLCHILDREN */);
+
+    /// <summary>For a whole-screen recording: repaint the desktop and the window in front.</summary>
+    public static void NudgeScreen() { Nudge(GetShellWindow()); Nudge(GetForegroundWindow()); }
+
+    /// <summary>The monitor the mouse is on.</summary>
+    public static IntPtr MonitorUnderCursor()
+    {
+        GetCursorPos(out var p);
+        return MonitorFromPoint(p, 2 /* MONITOR_DEFAULTTONEAREST */);
+    }
 
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);

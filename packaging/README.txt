@@ -21,6 +21,8 @@ KEYS (change them in the settings)
   Ctrl+F11  last 5 minutes
   Ctrl+F12  within 30 s after a save: make that clip 15 s longer, backwards
   Ctrl+F8   bookmark the moment (save it later)
+  Ctrl+Shift+F10  last 60 seconds of sound only
+  Ctrl+F7   record the window in front from now; press again to stop
 
   Clips go to Videos\EsteefCap\<game>.
   Double-click the tray icon for Clips and moments: play, trim, share to Discord,

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <!-- EsteefCap mark: a monitor showing Philibert's face (P1 boombox) with a record badge, in EsteefCap's colours. -->
+  <rect x="14" y="22" width="212" height="154" rx="14" fill="#B08D57"/>
+  <rect x="26" y="34" width="188" height="130" rx="6" fill="#1B1C1F"/>
+  <path d="M108 176 H132 V198 H108 Z" fill="#B08D57"/>
+  <rect x="76" y="196" width="88" height="12" rx="6" fill="#B08D57"/>
+  <g transform="matrix(0.66 0 0 0.66 54 33)">
+    <path d="M62 62 V46 Q62 34 74 34 H126 Q138 34 138 46 V62" fill="none" stroke="#E4DFD3" stroke-width="9" stroke-linecap="round"/>
+    <rect x="26" y="60" width="148" height="100" rx="16" fill="#E4DFD3"/>
+    <circle cx="70" cy="104" r="25" fill="#1B1C1F"/><circle cx="70" cy="104" r="17" fill="#E4DFD3"/><circle cx="70" cy="104" r="6" fill="#1B1C1F"/>
+    <circle cx="130" cy="104" r="25" fill="#1B1C1F"/><circle cx="130" cy="104" r="17" fill="#E4DFD3"/><circle cx="130" cy="104" r="6" fill="#1B1C1F"/>
+    <path d="M48 143 H86 L93 134 L100 150 L107 138 L112 143 H152" fill="none" stroke="#1B1C1F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="44" y="160" width="20" height="10" rx="3" fill="#E4DFD3"/><rect x="136" y="160" width="20" height="10" rx="3" fill="#E4DFD3"/>
+  </g>
+  <circle cx="192" cy="170" r="38" fill="#24262A"/>
+  <circle cx="192" cy="170" r="28" fill="none" stroke="#E4DFD3" stroke-width="6"/>
+  <circle cx="192" cy="170" r="17" fill="#B0675A"/>
+</svg>

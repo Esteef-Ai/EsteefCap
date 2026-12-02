@@ -25,15 +25,20 @@ public sealed class ChunkIndex
     public double VideoEnd { get { lock (_gate) return _video.Count > 0 ? _video[^1].End : double.NegativeInfinity; } }
     public double AudioEnd { get { lock (_gate) return _audio.Count > 0 ? _audio[^1].End : double.NegativeInfinity; } }
     public double Oldest { get { lock (_gate) return _video.Count > 0 ? _video[0].Start : double.PositiveInfinity; } }
+    public double AudioOldest { get { lock (_gate) return _audio.Count > 0 ? _audio[0].Start : double.PositiveInfinity; } }
 
-    /// <summary>Deletes chunks that ended before <paramref name="keepAfter"/>, unless a save holds them.</summary>
-    public void Prune(double keepAfter, Func<Chunk, bool> held)
+    /// <summary>Deletes chunks that ended before <paramref name="keepAfter"/>, unless a save holds them.
+    /// <paramref name="holdFrom"/>: keep everything after this (a forward recording in progress).
+    /// <paramref name="audioKeepAfter"/>: audio may go sooner than video (no game: keep only as far back as the video).</summary>
+    public void Prune(double keepAfter, Func<Chunk, bool> held, double holdFrom = double.PositiveInfinity, double audioKeepAfter = double.NegativeInfinity)
     {
         List<Chunk> gone = new();
         lock (_gate)
         {
             // Audio keeps 2 s more: its chunk edges don't line up with video's, and the oldest clip start needs audio too.
-            foreach (var (list, limit) in new[] { (_video, keepAfter), (_audio, keepAfter - 2) })
+            double vLimit = Math.Min(keepAfter, holdFrom - 1);
+            double aLimit = Math.Min(Math.Max(keepAfter - 2, audioKeepAfter), holdFrom - 2);
+            foreach (var (list, limit) in new[] { (_video, vLimit), (_audio, aLimit) })
             {
                 while (list.Count > 0 && list[0].End < limit && !held(list[0])) { gone.Add(list[0]); list.RemoveAt(0); }
             }
@@ -113,14 +118,20 @@ public sealed class ChunkRecorder : IDisposable
         catch (Exception e) { Log.Write($"chunk list {_listPath}: {e.Message}"); }
     }
 
-    public void Dispose()
+    public void Dispose() => Stop(null);
+
+    /// <summary>Asks ffmpeg to finish ('q'), calling <paramref name="whileWaiting"/> every 200 ms until it has
+    /// (a capture of a still window needs new frames to get there).</summary>
+    public void Stop(Action? whileWaiting)
     {
         try
         {
             if (!_p.HasExited)
             {
                 _p.StandardInput.Write('q'); _p.StandardInput.Flush();
-                if (!_p.WaitForExit(5000)) _p.Kill();
+                var sw = Stopwatch.StartNew();
+                while (!_p.WaitForExit(200) && sw.ElapsedMilliseconds < 5000) whileWaiting?.Invoke();
+                if (!_p.HasExited) { Log.Write($"ffmpeg {Description} did not stop in 5 s; ending it"); _p.Kill(); }
             }
         }
         catch { try { _p.Kill(); } catch { } }
@@ -130,7 +141,7 @@ public sealed class ChunkRecorder : IDisposable
 
     // ---- argument builders ----
 
-    public static List<string> VideoArgs(AppSettings s, IntPtr hwnd, string encoder, int fps, int mbps)
+    public static List<string> VideoArgs(AppSettings s, IntPtr hwnd, string encoder, int fps, int mbps, bool cursor = false, IntPtr monitor = default)
     {
         // Video follows the WALL clock (W = when ffmpeg pulled the frame), like the audio and the hotkeys.
         // C = previous stamp + Windows' capture spacing, run 0.1% fast so it keeps creeping up to W and re-touches
@@ -148,7 +159,10 @@ public sealed class ChunkRecorder : IDisposable
         // Media Foundation gets NV12, its native input, so it doesn't convert per frame itself.
         string toCpu = Encoders.TakesGpuFrames(encoder) ? ""
                      : encoder == "h264_mf" ? ",hwdownload,format=bgra,format=nv12" : ",hwdownload,format=bgra";
-        string src = $"gfxcapture=hwnd={hwnd.ToInt64()}:max_framerate={fps}:capture_cursor=0:width=-2:height=-2,{stamp}{toCpu}[v]";
+        // A forward recording keeps its first size when the window is resized (scaled, letterboxed) instead of restarting.
+        string what = monitor != IntPtr.Zero ? $"hmonitor={monitor.ToInt64()}" : $"hwnd={hwnd.ToInt64()}";
+        string extra = cursor ? ":capture_cursor=1:resize_mode=scale_aspect" : ":capture_cursor=0";
+        string src = $"gfxcapture={what}:max_framerate={fps}{extra}:width=-2:height=-2,{stamp}{toCpu}[v]";
         var a = new List<string>
         {
             "-hide_banner", "-loglevel", "warning", "-nostats", "-y", "-copyts",

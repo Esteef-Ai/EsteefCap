@@ -150,7 +150,20 @@ public sealed class Engine : IDisposable
         if (!Monitor.TryEnter(_tickGate)) return;
         try
         {
-            _index.Prune(Clock.Now - S.BufferSeconds - 2, _saver.IsHeld);
+            double holdFrom; lock (_holds) holdFrom = _holds.Count > 0 ? _holds.Min() : double.PositiveInfinity;
+            // Without a game, voice chat and mic are kept only as far back as the video (or 10 s) unless the player wants more.
+            double audioKeep = S.KeepAudioWithoutGame ? double.NegativeInfinity
+                             : _index.Oldest < double.PositiveInfinity ? _index.Oldest - 2 : Clock.Now - 10;
+            _index.Prune(Clock.Now - S.BufferSeconds - 2, _saver.IsHeld, holdFrom, audioKeep);
+
+            // A forward recording ends by itself when its window closes; a still window gets a repaint so frames keep coming.
+            var rr = _rec;
+            if (rr is { Rec: not null }) NudgeFor(rr);
+            if (rr != null && ((rr.Rec != null && !rr.Rec.Running) || (rr.UsesBuffer && !Native.IsWindow(rr.Hwnd))))
+            {
+                lock (_recGate) if (_rec == rr) _rec = null; else rr = null;
+                if (rr != null) { Log.Write("recording: the window closed; saving what was recorded"); _ = StopRecordingAsync(rr); }
+            }
 
             // Field data: how far Windows' wall clock and the performance counter have drifted apart since start.
             if (DateTime.UtcNow - _lastDriftLog > TimeSpan.FromMinutes(10))
@@ -184,6 +197,7 @@ public sealed class Engine : IDisposable
 
             if (_paused) return;
             var want = PickTarget();
+            if (_rec is { UsesBuffer: true } fr && _target != null && _target.Hwnd == fr.Hwnd) want = _target;   // stay on the recorded game
             if (want != null && (_target == null || want.Hwnd != _target.Hwnd)) { SwitchTo(want); return; }
             if (_target == null) { SetStatus("Waiting for a game"); return; }
             var now = Native.Describe(_target.Hwnd);
@@ -277,17 +291,23 @@ public sealed class Engine : IDisposable
     }
 
     /// <summary>Saves the last <paramref name="seconds"/> before <paramref name="end"/> (seconds on the shared clock).</summary>
-    public async Task<ClipResult> SaveAsync(double end, double seconds, LastClip? replacing = null)
+    public async Task<ClipResult> SaveAsync(double end, double seconds, LastClip? replacing = null, string? name = null, ClipSaver? saver = null, bool forward = false,
+                                            string? gameTrackTitle = null)
     {
-        string game = replacing?.Game ?? GameForClip;
-        seconds = Math.Min(seconds, S.BufferSeconds);
+        string game = name ?? replacing?.Game ?? GameForClip;
+        if (!forward) seconds = Math.Min(seconds, S.BufferSeconds);   // a forward recording held its chunks: any length
         string path = ClipPath(game, seconds);
-        var r = await _saver.SaveAsync(end, seconds, path, S.BufferFolder, _audioRec != null ? _tracks.Select(t => TrackTitle(t.Name)).ToList() : new List<string>());
+        var r = await (saver ?? _saver).SaveAsync(end, seconds, path, S.BufferFolder, TrackNames(gameTrackTitle));
         if (r.Ok)
         {
             // Name the file by what it holds (less than asked when the game just started or the buffer is shorter).
             int got = (int)Math.Round(r.Seconds), asked = (int)Math.Round(seconds);
-            bool shortClip = got < asked - 1;
+            bool shortClip = got < asked - 1 && !forward;
+            if (forward && got != asked)
+            {
+                string renamed = r.Path.Replace($"_{asked}s.mp4", $"_{got}s.mp4");
+                try { File.Move(r.Path, renamed, true); r = r with { Path = renamed }; } catch { }
+            }
             if (shortClip)
             {
                 string renamed = r.Path.Replace($"_{asked}s.mp4", $"_{got}s.mp4");
@@ -302,6 +322,142 @@ public sealed class Engine : IDisposable
         else { Sounds.Error(); Log.Write($"save failed: {r.Message}"); }
         ClipFinished?.Invoke(r);
         return r;
+    }
+
+    List<string> TrackNames(string? gameTitle = null) =>
+        _audioRec != null ? _tracks.Select(t => t.Name == "game" && gameTitle != null ? gameTitle : TrackTitle(t.Name)).ToList() : new List<string>();
+
+    // ---------------- audio only ----------------
+
+    /// <summary>Audio-only key: the last N seconds of sound, no picture.</summary>
+    public void AudioPressed(int seconds) { Sounds.Tick(); _ = SaveAudioAsync(Clock.Now, seconds); }
+
+    public async Task<ClipResult> SaveAudioAsync(double end, double seconds)
+    {
+        seconds = Math.Min(seconds, S.BufferSeconds);
+        bool mixed = S.AudioFormat == "mixed";
+        string name = CurrentGame ?? "Audio";
+        string folder = S.PerGameFolders ? Path.Combine(S.ClipFolder, name) : S.ClipFolder;
+        int asked = (int)Math.Round(seconds);
+        string ext = mixed ? ".mp3" : ".m4a";
+        string path = Path.Combine(folder, $"{name}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}_{asked}s_audio{ext}");
+        var r = await _saver.SaveAudioAsync(end, seconds, path, S.BufferFolder, TrackNames(), mixed);
+        if (r.Ok)
+        {
+            int got = (int)Math.Round(r.Seconds);
+            if (got < asked - 1)
+            {
+                string renamed = r.Path.Replace($"_{asked}s_audio{ext}", $"_{got}s_audio{ext}");
+                try { File.Move(r.Path, renamed, true); r = r with { Path = renamed }; } catch { }
+                Sounds.SavedShort(r.Seconds);
+            }
+            else Sounds.SavedWithLength(r.Seconds);
+            Log.Write($"saved audio {r.Path} ({r.Seconds:F1} s, asked {seconds} s, {(mixed ? "mixed" : "tracks")})");
+        }
+        else { Sounds.Error(); Log.Write($"audio save failed: {r.Message}"); }
+        ClipFinished?.Invoke(r);
+        return r;
+    }
+
+    // ---------------- forward recording (record key) ----------------
+
+    /// <summary>One forward recording. A game EsteefCap is already buffering is kept in the buffer from the start
+    /// (no second capture, no cursor); any other window gets its own capture (with the cursor) in a folder of its own.</summary>
+    sealed class Recording
+    {
+        public double Start; public bool UsesBuffer; public IntPtr Hwnd; public string Name = "";
+        public ChunkRecorder? Rec; public ChunkIndex? Index; public string Folder = "";
+        public string? SoundTitle;          // the game track, when it follows the recorded window / desktop instead
+    }
+    Recording? _rec;
+    readonly object _recGate = new();
+    readonly List<double> _holds = new();
+    public bool IsRecording => _rec != null;
+    public string? RecordingName => _rec?.Name;
+    /// <summary>A forward recording started (true) or stopped (false).</summary>
+    public event Action<bool>? RecordingChanged;
+
+    public void RecordPressed() => RecordToggle(null);
+
+    /// <summary>Starts (or stops) a forward recording of <paramref name="hwnd"/>, or of the window in front when null.</summary>
+    internal void RecordToggle(IntPtr? hwnd)
+    {
+        Recording? stop = null;
+        lock (_recGate)
+        {
+            if (_rec != null) { stop = _rec; _rec = null; }
+            else
+            {
+                try { _rec = StartRecording(hwnd ?? Native.GetForegroundWindow()); }
+                catch (Exception e) { Log.Write($"recording: could not start ({e.Message})"); Sounds.Error(); return; }
+            }
+        }
+        if (stop != null) _ = StopRecordingAsync(stop);
+        else { Sounds.RecordStart(); RecordingChanged?.Invoke(true); }
+    }
+
+    Recording StartRecording(IntPtr fgH)
+    {
+        var fg = Native.Describe(fgH);
+        double start = Clock.Now;
+        var rec = new Recording { Start = start };
+        if (fg != null && _target != null && fg.Hwnd == _target.Hwnd && _videoRec?.Running == true)
+        {
+            rec.UsesBuffer = true; rec.Hwnd = fg.Hwnd; rec.Name = GameName(fg);
+            Log.Write($"recording: started on {fg.Exe} (the game in the buffer)");
+        }
+        else
+        {
+            bool desktop = fg == null || Native.IsDesktop(fgH) || fg.Width < 64 || fg.Height < 64;
+            IntPtr mon = desktop ? Native.MonitorUnderCursor() : IntPtr.Zero;
+            rec.Hwnd = desktop ? IntPtr.Zero : fg!.Hwnd;
+            rec.Name = desktop ? "Desktop" : GameName(fg!);
+            rec.Folder = Path.Combine(S.BufferFolder, $"rec_{DateTime.Now:yyyyMMdd_HHmmss_fff}");
+            Directory.CreateDirectory(rec.Folder);
+            rec.Index = new ChunkIndex();
+            var prof = desktop ? null : Profile(fg!.Exe);
+            int fps = prof?.Fps > 0 ? prof.Fps : S.Fps, mbps = prof?.BitrateMbps > 0 ? prof.BitrateMbps : S.BitrateMbps;
+            rec.Rec = new ChunkRecorder(_ffmpeg, ChunkRecorder.VideoArgs(S, rec.Hwnd, _encoder, fps, mbps, cursor: true, monitor: mon), "v", 0,
+                                        rec.Folder, rec.Index, $"recording {(desktop ? "desktop" : fg!.Exe)} {_encoder} {fps}fps {mbps}Mbps");
+            // Its sound: with no game in the buffer, the game track follows this window (or everything you hear, for the desktop).
+            if (_gameTrack != null && _target == null)
+            {
+                if (desktop) _ = _gameTrack.SetSystemMixAsync(); else _ = _gameTrack.SetProcessAsync(fg!.Pid, fg.Exe);
+                rec.SoundTitle = desktop ? "Desktop sound" : "Window sound";
+            }
+            Log.Write($"recording: started on {(desktop ? "the desktop" : fg!.Exe)} (own capture, cursor on{(rec.SoundTitle != null ? ", its sound on the first track" : "")})");
+        }
+        lock (_holds) _holds.Add(start);
+        return rec;
+    }
+
+    static void NudgeFor(Recording r) { if (r.Hwnd != IntPtr.Zero) Native.Nudge(r.Hwnd); else Native.NudgeScreen(); }
+
+    async Task StopRecordingAsync(Recording r)
+    {
+        double end = Clock.Now;
+        try
+        {
+            if (r.UsesBuffer)
+                await SaveAsync(end, end - r.Start, name: r.Name, forward: true);
+            else
+            {
+                NudgeFor(r); await Task.Delay(150);                                  // a fresh frame right at the stop
+                await Task.Run(() => r.Rec!.Stop(() => NudgeFor(r)));      // ends the capture and reads its last chunk
+                var vs = r.Index!.Video;
+                if (vs.Count > 0) Log.Write($"recording: {vs.Count} chunks, {vs[0].Start:F2}..{vs[^1].End:F2} (pressed {r.Start:F2}..{end:F2})");
+                var saver = new ClipSaver(r.Index!, () => _ffmpeg, _index, probeFirst: true);
+                await SaveAsync(end, end - r.Start, name: r.Name, saver: saver, forward: true, gameTrackTitle: r.SoundTitle);
+            }
+        }
+        catch (Exception e) { Log.Write($"recording: save failed ({e.Message})"); Sounds.Error(); }
+        finally
+        {
+            lock (_holds) _holds.Remove(r.Start);
+            if (r.SoundTitle != null && _target == null && _gameTrack != null) _ = _gameTrack.SetProcessAsync(0, "");
+            if (r.Folder != "") { try { Directory.Delete(r.Folder, true); } catch { } }
+            RecordingChanged?.Invoke(false);
+        }
     }
 
     /// <summary>Bookmark key: remember this moment (no file yet). Save it later from the Clips window.</summary>
@@ -414,6 +570,12 @@ public sealed class Engine : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        Recording? rr; lock (_recGate) { rr = _rec; _rec = null; }
+        if (rr != null)
+        {
+            Log.Write("recording: EsteefCap is restarting or quitting; saving the recording first");
+            try { Task.Run(() => StopRecordingAsync(rr)).Wait(TimeSpan.FromMinutes(5)); } catch { }
+        }
         _disposed = true;
         _tick?.Dispose(); _tapTimer?.Dispose(); _extendTimer?.Dispose();
         try { _voice?.Dispose(); } catch { }

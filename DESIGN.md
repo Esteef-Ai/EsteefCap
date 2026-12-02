@@ -55,6 +55,16 @@ Verified by injecting 500 ppm of drift into the video clock for 12 minutes (`--s
 
 Verified by `--features-test` (17/17 against SyncTarget, with a fake Discord server that refuses the first upload), `--voice-test` (11/11 phrases), `--updater-test` (0.1.0 → 0.1.2 into a scratch folder), and the regression self-test (sync +4.5/+5.8 ms, tap clip end +21 ms).
 
+## 0.3.0: audio only, record from now (2026-12-02)
+The owner's four ideas from 2026-12-01, with their answers: separate tracks with a mixed option; voice chat recorded without a game only when an option is on; the mark is a monitor and a record button with Philibert's face, in the app only (tray icon unchanged); record the front window, cursor on the desktop but not in a game.
+- **Audio-only saves** (`ClipSaver.SaveAudioAsync`): the audio chunks for the span, copied into an .m4a (tracks apart, named) or mixed with `amix` into a 192k MP3. **Export audio** does the same from a saved clip.
+- **Sound without a game:** audio was always recorded for the whole session. Now, with *keep* off, `Prune` drops audio older than the oldest video (or 10 s when there is no video), so outside games only a few seconds are kept.
+- **Record from now** (`Engine.RecordToggle`): if the window in front is the game in the buffer, its chunks are simply held from the start (`Prune(holdFrom)`) and the recording is saved like a long clip, no second capture, no cursor; the engine stays on that game while recording. Any other window (or the monitor under the mouse, on the desktop) gets its own `gfxcapture` (cursor on, `resize_mode=scale_aspect`) writing chunks to its own folder; at stop those video chunks are joined with the held audio chunks by a second `ClipSaver`. With no game running, the game track follows that window's process (or the whole output mix for the desktop) and is named "Window sound" / "Desktop sound".
+- **Still windows:** Windows only hands out a captured frame when a window changes, so a still window gave no frames and ffmpeg couldn't even stop. EsteefCap asks the window to repaint (`RedrawWindow`) once a second and every 200 ms while stopping.
+- **The first chunk** of a capture is listed from 0 in the segment CSV. The buffer drops it; a forward recording reads its real start from the file, minus the MPEG-TS mux delay (1.4 s here, measured on the second chunk), so only ffmpeg's start-up (about 0.3 s) is lost.
+
+Verified by `--record-test` (12/12, 20 s buffer): 35 s game recording (+16 ms), other window 14.8 of 15 s (+13.6 ms), a still WPF window 7.8 of 8 s with a clean stop, the whole screen, audio keys and export, no-game audio 10.8 s (off) / 20 s (on); plus `--features-test` 17/17 and the regression self-test (+9.5 ms, tap end +23 ms).
+
 ## How it works
 
 ```
