@@ -21,7 +21,7 @@ Thanks for testing. This is an early build (0.3.0): it works on the developer's 
 
 - **Audio tab:** check the microphone. *Automatic* picks the mic of the headset your sound plays on. If that's wrong, pick yours from the list.
 - **Capture tab:** games that run **full screen** are picked up by themselves. If your game runs **in a window**, start it, choose it from the running programs and click **Add**.
-- Click **Save**.
+- Click **Save**, then close the window when you're done (it stays open so you can change more).
 
 ## Keys
 

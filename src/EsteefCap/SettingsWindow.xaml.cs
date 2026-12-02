@@ -405,6 +405,11 @@ public partial class SettingsWindow : Window
 
         if (errors.Count > 0) { FooterText.Text = string.Join(" ", errors); FooterText.Foreground = (System.Windows.Media.Brush)FindResource("Rust"); return; }
         _app.RestartEngine(s);
-        Close();
+        // Stay open: the user closes the window when they're done.
+        HotkeyProblemsText.Text = "These keys could not be set up:\n" + string.Join("\n", _app.HotkeyProblems);
+        HotkeyProblemsText.Visibility = _app.HotkeyProblems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowStatus(_app.Engine?.Status ?? "");
+        FooterText.Text = $"Saved at {DateTime.Now:t}. Recording restarted.";
+        FooterText.Foreground = (System.Windows.Media.Brush)FindResource("Brass");
     }
 }

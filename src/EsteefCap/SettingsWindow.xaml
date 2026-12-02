@@ -294,7 +294,7 @@
                 <TextBlock x:Name="FooterText" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,220,0"
                            Text="Saving restarts recording, which clears the buffer."/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="Cancel" Click="Cancel_Click"/>
+                    <Button Content="Close" Click="Cancel_Click"/>
                     <Button Content="Save" Style="{StaticResource Primary}" Click="Save_Click" Margin="0,2,0,2"/>
                 </StackPanel>
             </Grid>

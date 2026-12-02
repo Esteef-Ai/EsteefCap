@@ -242,7 +242,7 @@ Most players play only the **first** track (the game). To hear all of them, open
 - **Buffer folder**: written all the time, so put it on an SSD, not a hard drive.
 - **Clips folder**: where clips are saved; *A subfolder for each game* keeps them sorted.
 
-Saving settings restarts recording, which clears the buffer.
+Saving settings restarts recording, which clears the buffer. The window stays open after **Save**; close it when you're done.
 
 ## 13. Sounds, startup and updates
 
