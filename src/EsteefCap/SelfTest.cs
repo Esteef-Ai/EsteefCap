@@ -162,7 +162,7 @@ public static class SelfTest
                 calls++;
                 string text = System.Text.Encoding.Latin1.GetString(body);
                 int pj = text.IndexOf("{\"content\"");
-                string payload = pj >= 0 ? text.Substring(pj, Math.Min(120, text.Length - pj)).Split('\r')[0] : "";
+                string payload = pj >= 0 ? text.Substring(pj, Math.Min(400, text.Length - pj)).Split('\r')[0] : "";
                 // pull the mp4 out of the multipart body
                 int start = text.IndexOf("ftyp") - 4, end = text.LastIndexOf("\r\n--");
                 string file = Path.Combine(dir, $"posted{calls}.mp4");
@@ -179,7 +179,7 @@ public static class SelfTest
             CaptureMode = "pinned", PinnedExe = Arg(args, "--exe", "SyncTarget.exe"), BufferSeconds = 120,
             VoiceApp = "", PttKey = "",
             SpeakLength = false, Volume = 20, HighlightSuggestions = true, VoiceClipSeconds = 10,
-            DiscordWebhook = $"http://127.0.0.1:{port}/hook/", DiscordMaxMB = 3, DiscordMessage = "{game} ({seconds} s)",
+            DiscordWebhook = $"http://127.0.0.1:{port}/hook/", DiscordMaxMB = 3, DiscordMessage = "{game} ({seconds} s)", DiscordName = "Tester",
         };
         var results = new List<ClipResult>();
         var done = new System.Threading.SemaphoreSlim(0);
@@ -225,6 +225,7 @@ public static class SelfTest
         Check(calls >= 2, $"server got {calls} uploads (first refused as too large)");
         Check(last.bytes > 0 && last.bytes <= 3 * 1024 * 1024, $"upload size {last.bytes / 1e6:F2} MB (limit 3 MB)");
         Check(last.payload.Contains("(10 s)") || last.payload.Contains("s)"), $"message: {last.payload}");
+        Check(last.payload.Contains("\"username\":\"Tester\"") && last.payload.Contains(ClipTools.DiscordAvatarUrl), "post shows the player's name and the EsteefCap picture");
         if (File.Exists(last.file))
         {
             var pi = ClipTools.Probe(e.Ffmpeg, last.file);
@@ -257,6 +258,17 @@ public static class SelfTest
         for (int i = 0; i < 10; i++) { det.Feed(tt, -12); tt += 0.1; }
         for (int i = 0; i < 50; i++) { det.Feed(tt, -40 + rnd.NextDouble() * 6); tt += 0.1; }
         Check(quietFires == 0 && fires == 1 && Math.Abs(firedAt - 40) < 0.2, $"loud detector: {quietFires} false alarms in normal talk, {fires} for the shout at {firedAt:F1} s");
+
+        // 6b. the player's own threshold: -20 dB; talk at -30 never fires, 0.5 s at -15 fires once
+        int tf = 0; double tAt = -1;
+        var thd = new ThresholdDetector(-20, t => { tf++; tAt = t; });
+        tt = 0;
+        for (int i = 0; i < 200; i++) { thd.Feed(tt, -30 + rnd.NextDouble() * 6); tt += 0.05; }
+        int tq = tf;
+        for (int i = 0; i < 10; i++) { thd.Feed(tt, -15); tt += 0.05; }
+        for (int i = 0; i < 40; i++) { thd.Feed(tt, -30); tt += 0.05; }
+        Check(tq == 0 && tf == 1 && Math.Abs(tAt - 10) < 0.06, $"threshold detector: {tq} under the line, {tf} over it at {tAt:F2} s");
+        Check(ClipTools.DiscordUserName("My Discord name") == "" && ClipTools.DiscordUserName(" Steef ") == "Steef", "post names Discord would refuse are left out");
 
         // 7. encoders on this PC
         foreach (var enc in new[] { "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "libopenh264" })
@@ -332,6 +344,18 @@ public static class SelfTest
         var g = await e.SaveAsync(Clock.Now, 10);
         s.ClipAudio = "game+discord";
         Check(g.Ok && ClipTools.Probe(ff, g.Path) is { AudioTracks: 1 } gi && gi.TrackNames[0] == "Game" && MaxDb(g.Path) > -45, "game sound only: " + (g.Ok ? Desc(g.Path) : g.Message));
+        // 2c. clips window: chosen tracks for playback and export
+        var p1 = ClipTools.ExportParts(ff, c.Path, true, new[] { 0, 1 }, false);
+        Check(p1.ok && ClipTools.Probe(ff, p1.path) is { AudioTracks: 2, Width: > 0 } pi1 && pi1.TrackNames[1] == "Discord chat", "export picture + game + Discord, separate: " + (p1.ok ? Desc(p1.path) : p1.msg));
+        var p2 = ClipTools.ExportParts(ff, c.Path, true, new[] { 0, 1 }, true);
+        Check(p2.ok && ClipTools.Probe(ff, p2.path) is { AudioTracks: 1, Width: > 0 } && MaxDb(p2.path) > -45, "export picture + game + Discord, mixed: " + (p2.ok ? Desc(p2.path) : p2.msg));
+        var p3 = ClipTools.ExportParts(ff, c.Path, false, new[] { 1 }, true);
+        Check(p3.ok && p3.path.EndsWith(".mp3") && ClipTools.Probe(ff, p3.path) is { AudioTracks: 1, Width: 0 }, "export Discord only, no picture: " + (p3.ok ? Desc(p3.path) : p3.msg));
+        var p4 = ClipTools.ExportParts(ff, c.Path, true, Array.Empty<int>(), true);
+        Check(p4.ok && ClipTools.Probe(ff, p4.path) is { AudioTracks: 0, Width: > 0 }, "export picture only: " + (p4.ok ? Desc(p4.path) : p4.msg));
+        var pv = ClipTools.Preview(ff, c.Path, true, new[] { 1, 2 });
+        Check(pv.ok && ClipTools.Probe(ff, pv.path) is { AudioTracks: 1, Width: > 0 }, "playback copy with the ticked tracks mixed: " + (pv.ok ? Desc(pv.path) : pv.msg));
+        if (pv.ok) File.Delete(pv.path);
 
         // 3. forward recording of the game in the buffer, longer than the 20 s buffer
         var target = Native.Windows().Where(w => string.Equals(w.Exe, s.PinnedExe, StringComparison.OrdinalIgnoreCase)).OrderByDescending(w => w.Width * w.Height).First();

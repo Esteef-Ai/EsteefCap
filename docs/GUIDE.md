@@ -136,12 +136,16 @@ Off by default. Turn them on on the **Voice** tab. You say the wake word first, 
 
 Good to know:
 
-- EsteefCap listens to **your microphone only**, never to voice chat, so a friend can't trigger it. Listening is not recording: nothing it hears is saved.
+- EsteefCap listens to **your microphone only**, never to voice chat, so a friend can't trigger it. It hears your **open mic all the time**, whether you use push-to-talk or voice activity in Discord, and whether or not you hold the key. Listening is not recording: nothing it hears is saved.
 - Speech is recognised **on your PC** by Windows' own recogniser. Nothing is sent anywhere. It needs the English speech recogniser that comes with Windows (*Settings > Time & language > Speech*).
 - The clip ends where you **started** speaking, not when you finished, so saying the command doesn't cut off the moment.
 - Short, distinct wake words work best: Cap, Clipper, Replay. If it triggers by itself, raise *How sure it must be*; if it misses you, lower it.
 
-**Highlight suggestions** (on the same tab, on by default): when you or your friends laugh or shout, EsteefCap adds a *loud moment* to *Clips and moments* so you can save it afterwards. Nothing is saved by itself.
+**Loud moments** (on the same tab, on by default): when you or your friends laugh or shout, EsteefCap bookmarks a *loud moment* in *Clips and moments* so you can save it afterwards. Nothing is saved by itself.
+
+- **Discord chat** is always automatic: EsteefCap learns how loud your friends usually are and marks a big jump.
+- **Your mic**: choose **Automatic** (the same, for you) or **My threshold**. The meter shows your mic live; drag the slider to put the line where you want it. Anything louder than the line for a third of a second becomes a loud moment (at most one every 15 seconds). Talk and laugh as usual while you watch the meter, and set the line just above your normal talking.
+- Your mic is only **listened to** for how loud it is (open mic, push-to-talk or not), never recorded.
 
 ## 7. Clips and moments window
 
@@ -155,6 +159,8 @@ Double-click the tray icon (or *Clips and moments…* in its menu).
 
 **Player** (right): play the selected clip and drag the bar to move through it.
 
+**Tracks**: one tick box for the **Picture** and one for each sound track (**Game**, **Discord chat**, **You (push-to-talk)**). Untick a track to hear the clip without it, tick it again to bring it back; the player keeps its place. Windows' player only plays one sound track, so for playback EsteefCap mixes the ticked tracks into a temporary copy (deleted when the window closes). **Export**, **Share to Discord** and **Make vertical** use the ticked tracks too: for example, untick *You* to share a clip without your voice.
+
 **Trim**: play or drag to where it should start, press **Start here**; go to where it should end, press **End here**; then **Save trimmed copy**. Cuts land on the nearest second. The original is kept, and the copy gets `_trim` in its name.
 
 **File**:
@@ -164,7 +170,14 @@ Double-click the tray icon (or *Clips and moments…* in its menu).
 - **Show in folder** opens Explorer with the file selected.
 - **Delete (Recycle Bin)** moves it to the Recycle Bin, so you can get it back.
 
-**Sound only / Export audio**: saves the sound of a clip without the picture. *Separate tracks (.m4a)* keeps the tracks apart; *Mixed into one (.mp3)* plays anywhere.
+**Export the ticked tracks**: saves a new file next to the clip with only the ticked parts. The sound is *mixed into one track* (plays everywhere) or kept *as separate tracks* (for an editor).
+
+| Ticked | You get |
+|---|---|
+| Picture and some sound tracks | an `.mp4` (`_tracks`, or `_copy` with all of them; the picture is copied, not re-encoded) |
+| Picture, no sound | an `.mp4` with no sound (`_nosound`) |
+| Sound only, mixed | an `.mp3` (`_audio`) |
+| Sound only, separate | an `.m4a` with the tracks apart (`_audio`) |
 
 ## 8. Sharing: Discord, vertical, ClipMint
 
@@ -176,15 +189,16 @@ EsteefCap posts clips to a Discord channel through a **webhook**:
 
 1. In Discord, open the channel's settings: *Edit Channel > Integrations > Webhooks > New Webhook > Copy Webhook URL*. (You need the *Manage Webhooks* permission on that server.)
 2. Paste it into *Webhook URL* on the **Sharing** tab and press **Send a test message**. A message should appear in the channel.
-3. Save.
+3. Type **Your name on posts**: your Discord name, so friends see who shared the clip. Posts show that name with the **EsteefCap monitor** as the picture. Empty: the webhook's own name. Discord doesn't allow "Discord" or "Clyde" in it.
+4. Save.
 
 Treat the webhook like a password: anyone who has it can post to that channel. EsteefCap never writes it to the log and removes it from the logs zip.
 
-Then use **Share to Discord** in *Clips and moments*, the clip-and-share key, or "Cap, clip and share". Discord's upload limit is 10 MB without Nitro (50 or 500 MB with it; set *Upload limit*). A clip that is too big is shrunk to fit. The copy that is posted is always H.264 with all audio mixed into one track, because Discord only plays the first track and not every phone can play H.265. *Message* is the text posted with it; `{game}` and `{seconds}` fill in.
+Then use **Share to Discord** in *Clips and moments*, the clip-and-share key, or "Cap, clip and share". Discord's upload limit is 10 MB without Nitro (50 or 500 MB with it; set *Upload limit*). A clip that is too big is shrunk to fit. The copy that is posted is always H.264 with the sound mixed into one track (from *Clips and moments*: the ticked tracks; otherwise all of them), because Discord only plays the first track and not every phone can play H.265. *Message* is the text posted with it; `{game}` and `{seconds}` fill in.
 
 ### Vertical (Shorts / TikTok)
 
-**Make vertical** writes a 1080×1920 copy of the left, centre or right of the picture, with all audio mixed, as `…_vertical.mp4`.
+**Make vertical** writes a 1080×1920 copy of the left, centre or right of the picture, with the ticked sound tracks mixed, as `…_vertical.mp4`.
 
 ### Send to ClipMint
 
@@ -234,7 +248,7 @@ Copies that leave your PC (Discord posts, vertical clips) are always made in H.2
 
 **EsteefCap never records an open mic.** Discord doesn't play your own voice back to you, so your voice can't be taken from Discord's sound. Instead, type your Discord **push-to-talk key** on the Audio tab (click the box, then press the key or mouse button: Mouse 4, Mouse 5 and the middle button work). EsteefCap only watches whether that key is held, so Discord still gets it, and records your mic only while it's down: what your friends heard. Leave the box empty and your voice is never recorded (also the right choice if you use voice activity in Discord). *Microphone* picks which mic; *Automatic* picks the mic of the headset your sound plays on.
 
-Most players play only the **first** track (the game). To hear all of them, open the clip in an editor, or use *Export audio*, *Share to Discord* or *Make vertical*, which mix them.
+Most players play only the **first** track (the game). In *Clips and moments* you hear the tracks you tick, and *Export*, *Share to Discord* and *Make vertical* mix them.
 
 *When no game is running*: see [Discord audio keys](#4-discord-audio-keys-clips-of-your-friends).
 

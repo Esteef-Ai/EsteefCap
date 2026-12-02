@@ -42,14 +42,15 @@ public partial class LibraryWindow : Window
         InitializeComponent();
         _app = app;
         Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(App.MakeIcon().Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-        ExportHow.Items.Add("Separate tracks (.m4a)"); ExportHow.Items.Add("Mixed into one (.mp3)");
-        ExportHow.SelectedIndex = S.AudioFormat == "mixed" ? 1 : 0;
+        ExportHow.Items.Add("mixed into one track"); ExportHow.Items.Add("as separate tracks");
+        ExportHow.SelectedIndex = 0;
         foreach (var w in new[] { "Center", "Left", "Right" }) VerticalWhere.Items.Add(w);
         VerticalWhere.SelectedIndex = 0;
         _tick.Tick += (_, _) => UpdateTime();
         _tick.Start();
         if (E != null) E.Moments.Changed += OnMomentsChanged;
-        Closed += (_, _) => { _tick.Stop(); Player.Close(); if (E != null) E.Moments.Changed -= OnMomentsChanged; };
+        _previewTimer.Tick += async (_, _) => { _previewTimer.Stop(); await LoadPreviewAsync(); };
+        Closed += (_, _) => { _tick.Stop(); Player.Close(); CleanPreviews(); if (E != null) E.Moments.Changed -= OnMomentsChanged; };
         RefreshShareButtons();
         LoadMoments();
         _ = LoadClipsAsync();
@@ -63,9 +64,9 @@ public partial class LibraryWindow : Window
         DiscordButton.IsEnabled = hook;
         string cm = ClipTools.FindClipMint(S);
         ClipMintButton.Visibility = cm == "" ? Visibility.Collapsed : Visibility.Visible;
-        ShareHint.Text = (hook ? $"Discord: posts to your webhook, shrunk to fit {S.DiscordMaxMB} MB with all audio mixed into one track. "
+        ShareHint.Text = (hook ? $"Discord: posts to your webhook, shrunk to fit {S.DiscordMaxMB} MB, the ticked tracks mixed into one{(ClipTools.DiscordUserName(S.DiscordName) is var dn && dn != "" ? $", posted as {dn}" : "")}. "
                                : "Discord: paste a channel webhook in Settings > Sharing to turn this on. ")
-                       + "Vertical: a 1080x1920 copy of the left, middle or right of the picture, audio mixed."
+                       + "Vertical: a 1080x1920 copy of the left, middle or right of the picture, the ticked tracks mixed."
                        + (cm == "" ? "" : " ClipMint: opens ClipMint with the clip ready to drop in.");
     }
 
@@ -167,11 +168,79 @@ public partial class LibraryWindow : Window
         // Sound-only files: no picture tools.
         var vis = r.IsAudio ? Visibility.Collapsed : Visibility.Visible;
         ExportPanel.Visibility = vis; SharePanel.Visibility = vis; ShareHead.Visibility = vis; ShareHint.Visibility = vis;
+        ExportPanel.Visibility = Visibility.Visible;
         AudioGlyph.Visibility = r.IsAudio ? Visibility.Visible : Visibility.Collapsed;
         Player.Stop(); _playing = false; PlayButton.Content = "Play";
-        Player.Source = new Uri(r.Path);
+        Player.Source = new Uri(r.Path); _playing_src = r.Path;
         Player.Play(); Player.Pause();            // load the first frame
         Status("");
+        _ = BuildTracksAsync(r);
+    }
+
+    // ---------------- tracks ----------------
+    readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    CheckBox? _videoBox;
+    readonly List<CheckBox> _audioBoxes = new();
+    ClipInfo? _info;
+    string _playing_src = "";
+
+    bool VideoOn => _videoBox?.IsChecked != false && _info is { Width: > 0 };
+    List<int> AudioOn => _audioBoxes.Select((b, i) => (b, i)).Where(x => x.b.IsChecked == true).Select(x => x.i).ToList();
+
+    async Task BuildTracksAsync(ClipRow r)
+    {
+        TracksPanel.Children.Clear(); _audioBoxes.Clear(); _videoBox = null; _info = null;
+        string ff = Ffmpeg;
+        var info = await Task.Run(() => ClipTools.Probe(ff, r.Path));
+        if (_sel != r) return;
+        _info = info;
+        CheckBox Box(string text)
+        {
+            var b = new CheckBox { Content = text, IsChecked = true, Margin = new Thickness(0, 2, 16, 2) };
+            b.Click += (_, _) => { _previewTimer.Stop(); _previewTimer.Start(); };
+            TracksPanel.Children.Add(b);
+            return b;
+        }
+        if (info.Width > 0) _videoBox = Box("Picture");
+        for (int i = 0; i < info.AudioTracks; i++) _audioBoxes.Add(Box(i < info.TrackNames.Count ? info.TrackNames[i] : $"Track {i + 1}"));
+        if (info.AudioTracks == 0) TracksPanel.Children.Add(new TextBlock { Text = "No sound in this clip.", Foreground = (Brush)FindResource("Muted") });
+        // Windows' player only plays the first sound track: with more than one, play a copy with them mixed.
+        if (info.AudioTracks > 1) await LoadPreviewAsync();
+    }
+
+    async Task LoadPreviewAsync()
+    {
+        if (_sel == null || _info == null) return;
+        var sel = _sel; bool video = VideoOn; var audio = AudioOn;
+        bool asIs = video == (_info.Width > 0) && audio.Count == _info.AudioTracks && _info.AudioTracks <= 1;
+        string src = sel.Path;
+        if (!asIs)
+        {
+            if (!video && audio.Count == 0) { Status("Nothing to play: tick the picture or a sound track."); return; }
+            Status("Preparing playback with the ticked tracks…");
+            string ff = Ffmpeg;
+            var (ok, path, msg) = await Task.Run(() => ClipTools.Preview(ff, sel.Path, video, audio));
+            if (_sel != sel) return;
+            if (!ok) { Status("Could not prepare playback: " + msg); return; }
+            src = path; Status("");
+        }
+        if (src == _playing_src) return;
+        var pos = Player.Position; bool wasPlaying = _playing;
+        Player.Stop();
+        Player.Source = new Uri(src); _playing_src = src;
+        AudioGlyph.Visibility = video ? Visibility.Collapsed : Visibility.Visible;
+        Player.Play(); Player.Position = pos;
+        if (!wasPlaying) Player.Pause();
+    }
+
+    static void CleanPreviews()
+    {
+        try
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "EsteefCap", "preview");
+            if (Directory.Exists(dir)) foreach (var f in Directory.EnumerateFiles(dir)) { try { File.Delete(f); } catch { } }
+        }
+        catch { }
     }
 
     // ---------------- player ----------------
@@ -223,7 +292,7 @@ public partial class LibraryWindow : Window
         if (name == "") return;
         string dest = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_sel.Path)!, name + System.IO.Path.GetExtension(_sel.Path));
         if (File.Exists(dest)) { Status("A clip with that name already exists."); return; }
-        Player.Close(); Player.Source = null;
+        Player.Close(); Player.Source = null; _playing_src = "";
         try { File.Move(_sel.Path, dest); _sel = null; Status("Renamed."); _ = LoadClipsAsync(dest); }
         catch (Exception ex) { Status("Could not rename: " + ex.Message); }
     }
@@ -244,7 +313,7 @@ public partial class LibraryWindow : Window
     {
         if (_sel == null) return;
         string p = _sel.Path;
-        Player.Close(); Player.Source = null; _sel = null; Tools.IsEnabled = false; TitleText.Text = "Pick a clip";
+        Player.Close(); Player.Source = null; _playing_src = ""; _sel = null; Tools.IsEnabled = false; TitleText.Text = "Pick a clip";
         if (ClipTools.ToRecycleBin(p)) Status($"Moved {System.IO.Path.GetFileName(p)} to the Recycle Bin.");
         else Status("Could not delete it (is it open somewhere?).");
         _ = LoadClipsAsync();
@@ -253,10 +322,11 @@ public partial class LibraryWindow : Window
     async void ExportAudio_Click(object sender, RoutedEventArgs e)
     {
         if (_sel == null) return;
-        bool mixed = ExportHow.SelectedIndex == 1;
-        Status("Exporting the sound…");
+        bool mixed = ExportHow.SelectedIndex == 0, video = VideoOn;
+        var audio = AudioOn;
+        Status("Exporting the ticked tracks…");
         string ff = Ffmpeg, src = _sel.Path;
-        var (ok, path, msg) = await Task.Run(() => ClipTools.ExportAudio(ff, src, mixed));
+        var (ok, path, msg) = await Task.Run(() => ClipTools.ExportParts(ff, src, video, audio, mixed));
         if (ok) { Status($"Saved {System.IO.Path.GetFileName(path)}"); await LoadClipsAsync(path); } else Status("Export failed: " + msg);
     }
 
@@ -266,7 +336,8 @@ public partial class LibraryWindow : Window
         string where = ((string)VerticalWhere.SelectedItem).ToLowerInvariant();
         Status("Making a vertical copy… (this re-encodes, it takes a little while)");
         string ff = Ffmpeg, enc = Enc, src = _sel.Path;
-        var (ok, path, msg) = await Task.Run(() => ClipTools.MakeVertical(ff, enc, src, where));
+        var audio = AudioOn;
+        var (ok, path, msg) = await Task.Run(() => ClipTools.MakeVertical(ff, enc, src, where, audio));
         if (ok) { Status($"Saved {System.IO.Path.GetFileName(path)}"); await LoadClipsAsync(path); } else Status("Vertical failed: " + msg);
     }
 
@@ -285,7 +356,7 @@ public partial class LibraryWindow : Window
         DiscordButton.IsEnabled = false;
         Status("Sharing to Discord… (making a copy that fits, then uploading)");
         var info = await Task.Run(() => ClipTools.Probe(Ffmpeg, _sel.Path));
-        var (ok, msg) = await E.ShareAsync(_sel.Path, _sel.Game, info.Seconds);
+        var (ok, msg) = await E.ShareAsync(_sel.Path, _sel.Game, info.Seconds, AudioOn);
         Status(ok ? "Posted to Discord." : "Discord share failed: " + msg);
         DiscordButton.IsEnabled = true;
     }

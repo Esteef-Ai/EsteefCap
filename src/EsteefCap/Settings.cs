@@ -87,11 +87,17 @@ public sealed class AppSettings
 
     // Moments
     public bool HighlightSuggestions { get; set; } = true;        // loud moments on mic / voice chat become suggestions
+    /// <summary>Loud moments on your mic: "auto" (EsteefCap learns your usual level) or "threshold" (over LoudThresholdDb).
+    /// The mic is only listened to here, never recorded. Discord chat always uses auto.</summary>
+    public string LoudMode { get; set; } = "auto";
+    public int LoudThresholdDb { get; set; } = -20;                // dBFS
 
     // Sharing
     public string DiscordWebhook { get; set; } = "";              // secret: never logged, removed from the logs zip
     public int DiscordMaxMB { get; set; } = 10;
     public string DiscordMessage { get; set; } = "{game} ({seconds} s)";
+    /// <summary>The name posts show in Discord (the webhook's own name when empty). The picture is always the EsteefCap mark.</summary>
+    public string DiscordName { get; set; } = "";
     public string ClipMintPath { get; set; } = "";                // empty = look for ClipMint.exe in the usual places
 
     // App

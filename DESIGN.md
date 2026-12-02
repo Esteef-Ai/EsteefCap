@@ -76,6 +76,12 @@ The owner's four ideas from 2026-12-01, with their answers: separate tracks with
 - The *Everything you hear* track option is gone (it held the voice chat, which "Game sound only" must not). SettingsVersion 4 migrates: VoiceTrack off → ClipAudio "game"; MicTrack is ignored, so upgrading stops any open mic at once.
 - Settings stay open after Save (Cancel became Close).
 
+**0.3.3:**
+- Discord posts: `username` = the player's name (Settings > Sharing; Discord refuses names with "discord"/"clyde"), `avatar_url` = docs/images/discord-avatar.png on GitHub raw (rendered by `--mark-png`). Webhook posts can set both per message, no bot needed.
+- Clips window track tick boxes: MediaElement plays only the first audio track, so playback with more than one track (or anything unticked) plays a temp copy from `ClipTools.Preview` (video copied, ticked tracks amixed to AAC; %TEMP%\EsteefCap\preview, cleared on close). `ExportParts`, `ForDiscord(audio)`, `MakeVertical(audio)` take the ticked tracks.
+- Loud moments on the mic come from `MicMonitor` (open mic, level only, never recorded), not the push-to-talk track: `LoudMode` auto (LoudDetector) or threshold (`ThresholdDetector`: over LoudThresholdDb for 0.3 s, 15 s apart). Live meter on the Voice tab. Discord chat stays auto.
+- Voice commands already used their own open-mic capture (not the gated track): confirmed, now said in the app.
+
 Verified by `--record-test` (0.3.1: 15/15 with the no-open-mic and game-only checks, features 18/18; 0.3.0: 13/13 after the changes; 12/12 before, 20 s buffer): 35 s game recording (+16 ms), other window 14.8 of 15 s (+13.6 ms), a still WPF window 7.8 of 8 s with a clean stop, the whole screen, audio keys and export, no-game audio 10.8 s (off) / 20 s (on); plus `--features-test` 17/17 and the regression self-test (+9.5 ms, tap end +23 ms).
 
 ## How it works

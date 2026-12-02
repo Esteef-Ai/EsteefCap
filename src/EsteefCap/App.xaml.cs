@@ -35,6 +35,26 @@ public partial class App : System.Windows.Application
     /// <summary>--demo: screenshots for the guide show made-up devices, programs and moments, never this PC's.</summary>
     public static bool Demo { get; private set; }
 
+    /// <summary>The app mark on a charcoal disc, 256 px: Discord shows webhook pictures as circles.</summary>
+    void RenderMark(string png)
+    {
+        const int n = 256;
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.DrawEllipse((System.Windows.Media.Brush)FindResource("Bg"), null, new System.Windows.Point(n / 2.0, n / 2.0), n / 2.0, n / 2.0);
+            var mark = (System.Windows.Media.ImageSource)FindResource("Mark");
+            double m = n * 0.62;
+            dc.DrawImage(mark, new System.Windows.Rect((n - m) / 2, (n - m) / 2, m, m));
+        }
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(n, n, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(dv);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var f = System.IO.File.Create(png);
+        enc.Save(f);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -43,6 +63,8 @@ public partial class App : System.Windows.Application
         if (di >= 0 && di + 1 < args.Count) AppSettings.DataFolder = args[di + 1];
         Demo = args.Contains("--demo");
 
+        int mi = args.IndexOf("--mark-png");                    // dev tool: the Discord post picture (docs/images/discord-avatar.png)
+        if (mi >= 0 && mi + 1 < args.Count) { RenderMark(args[mi + 1]); Shutdown(); return; }
         if (args.Contains("--selftest")) { _ = SelfTest.RunAsync(args); return; }
         int si = args.IndexOf("--screenshot");
         if (si >= 0 && si + 1 < args.Count) { Settings = AppSettings.Load(); SettingsWindow.RenderTabs(this, Settings, args[si + 1]); Shutdown(); return; }

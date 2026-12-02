@@ -104,7 +104,7 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,10,10">
                         <TextBlock Style="{StaticResource Head}" Text="Voice commands"/>
-                        <TextBlock Style="{StaticResource Hint}" Text="Say the wake word first, e.g. &quot;Cap, clip that&quot;. EsteefCap listens to your microphone only (never voice chat, so a friend can't trigger it), recognises speech on this PC with Windows' own recogniser (nothing is sent anywhere), and only knows the phrases below. The clip ends when you STARTED speaking. Listening is not recording: nothing it hears is saved."/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Say the wake word first, e.g. &quot;Cap, clip that&quot;. EsteefCap listens to your microphone only (never voice chat, so a friend can't trigger it), recognises speech on this PC with Windows' own recogniser (nothing is sent anywhere), and only knows the phrases below. The clip ends when you STARTED speaking. It hears your open mic all the time, whether or not you hold push-to-talk. Listening is not recording: nothing it hears is saved."/>
                         <CheckBox x:Name="VoiceCheck" Content="Turn on voice commands"/>
                         <TextBlock x:Name="VoiceStatusText" Style="{StaticResource Hint}"/>
                         <Grid>
@@ -120,9 +120,23 @@
                         <TextBlock x:Name="VoicePhrases" Style="{StaticResource Hint}" Margin="0,8,0,8"/>
                         <TextBlock Style="{StaticResource Hint}" Text="Short, distinct wake words work best (Cap, Clipper, Replay). Raise &quot;how sure&quot; if it triggers by itself; lower it if it misses you. It uses the same microphone as the Audio tab."/>
 
-                        <TextBlock Style="{StaticResource Head}" Text="Highlight suggestions"/>
-                        <CheckBox x:Name="HighlightCheck" Content="Suggest loud moments (laughing, shouting) in Discord chat and on my push-to-talk mic"/>
-                        <TextBlock Style="{StaticResource Hint}" Text="Suggestions show up in Clips and moments, ready to save. Nothing is saved by itself."/>
+                        <TextBlock Style="{StaticResource Head}" Text="Loud moments"/>
+                        <CheckBox x:Name="HighlightCheck" Content="Bookmark loud moments (laughing, shouting) in Discord chat and on my mic"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="They show up in Clips and moments, ready to save. Nothing is saved by itself. Your mic is only listened to for how loud it is (open mic, push-to-talk or not), never recorded. Discord chat is always automatic."/>
+                        <TextBlock Text="On my mic:" Margin="0,6,0,2"/>
+                        <RadioButton x:Name="LoudAutoRadio" GroupName="loud" Content="Automatic: EsteefCap learns how loud you usually are and marks a big jump"/>
+                        <RadioButton x:Name="LoudThresholdRadio" GroupName="loud" Content="My threshold: mark when my mic goes over the line below"/>
+                        <Grid Margin="22,6,0,0" Width="460" HorizontalAlignment="Left">
+                            <Grid.RowDefinitions><RowDefinition Height="18"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Border Background="{StaticResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="3" Margin="5,0,5,0">
+                                <Grid x:Name="MeterArea">
+                                    <Rectangle x:Name="MeterFill" HorizontalAlignment="Left" Width="0" Fill="{StaticResource BrassDim}" RadiusX="2" RadiusY="2"/>
+                                    <Rectangle x:Name="MeterLine" HorizontalAlignment="Left" Width="2" Fill="{StaticResource Rust}"/>
+                                </Grid>
+                            </Border>
+                            <Slider x:Name="ThresholdSlider" Grid.Row="1" Minimum="-60" Maximum="0" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,2,0,0"/>
+                        </Grid>
+                        <TextBlock x:Name="ThresholdText" Style="{StaticResource Hint}" Margin="22,0,0,0"/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -248,12 +262,15 @@
                         <TextBox x:Name="WebhookBox"/>
                         <Grid Margin="0,6,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                             <TextBlock Text="Upload limit (MB)"/>
                             <TextBox x:Name="DiscordMBBox" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
                             <TextBlock Grid.Row="1" Text="Message"/>
                             <TextBox x:Name="DiscordMsgBox" Grid.Row="1" Grid.Column="1"/>
+                            <TextBlock Grid.Row="2" Text="Your name on posts"/>
+                            <TextBox x:Name="DiscordNameBox" Grid.Row="2" Grid.Column="1" Width="260" HorizontalAlignment="Left"/>
                         </Grid>
+                        <TextBlock Style="{StaticResource Hint}" Text="Posts show this name (your Discord name, so friends know who shared it) with the EsteefCap monitor as the picture. Empty: the webhook's own name. Discord doesn't allow &quot;Discord&quot; in the name."/>
                         <TextBlock Style="{StaticResource Hint}" Text="Discord's limit is 10 MB without Nitro (50 / 500 MB with). Longer clips are shrunk to fit; all audio is mixed into one track, since Discord only plays the first. {game} and {seconds} fill in."/>
                         <StackPanel Orientation="Horizontal">
                             <Button Content="Send a test message" Click="TestWebhook_Click"/>

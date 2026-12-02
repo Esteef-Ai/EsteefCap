@@ -75,6 +75,11 @@
             <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
 
             <StackPanel DockPanel.Dock="Bottom" x:Name="Tools" IsEnabled="False">
+                <!-- tracks -->
+                <TextBlock Style="{StaticResource Head}" Text="Tracks"/>
+                <WrapPanel x:Name="TracksPanel"/>
+                <TextBlock x:Name="TracksHint" Style="{StaticResource Hint}" Text="Untick a track to hear the clip without it. Export, Share to Discord and Make vertical use the ticked tracks."/>
+
                 <!-- trim -->
                 <TextBlock Style="{StaticResource Head}" Text="Trim"/>
                 <StackPanel Orientation="Horizontal">
@@ -97,9 +102,9 @@
                     <Button Content="Delete (Recycle Bin)" Click="Delete_Click"/>
                 </WrapPanel>
                 <WrapPanel x:Name="ExportPanel" Margin="0,6,0,0">
-                    <TextBlock Text="Sound only:" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="ExportHow" Width="230" Margin="0,2,8,2"/>
-                    <Button Content="Export audio" Click="ExportAudio_Click"/>
+                    <TextBlock Text="Export the ticked tracks, sound" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="ExportHow" Width="210" Margin="0,2,8,2"/>
+                    <Button Content="Export" Click="ExportAudio_Click"/>
                 </WrapPanel>
 
                 <!-- share -->

@@ -78,15 +78,16 @@ public static class ClipTools
     }
 
     /// <summary>A 1080x1920 version for Shorts / TikTok / Reels: a 9:16 slice of the picture (left, center or right), all audio tracks mixed into one.</summary>
-    public static (bool ok, string path, string msg) MakeVertical(string ffmpeg, string encoder, string file, string where)
+    public static (bool ok, string path, string msg) MakeVertical(string ffmpeg, string encoder, string file, string where, IReadOnlyList<int>? audio = null)
     {
         var info = Probe(ffmpeg, file);
+        var sel = AllOr(audio, info.AudioTracks);
         string x = where switch { "left" => "0", "right" => "iw-ow", _ => "(iw-ow)/2" };
         string outp = Unique(Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file) + "_vertical.mp4"));
         var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-i", file,
-            "-filter_complex", $"[0:v]crop=ih*9/16:ih:{x}:0,scale=1080:1920:flags=lanczos,setsar=1[v]" + MixFilter(info.AudioTracks),
+            "-filter_complex", $"[0:v]crop=ih*9/16:ih:{x}:0,scale=1080:1920:flags=lanczos,setsar=1[v]" + MixFilter(sel),
             "-map", "[v]" };
-        if (info.AudioTracks > 0) args.AddRange(new[] { "-map", "[a]", "-c:a", "aac", "-b:a", "160k" });
+        if (sel.Count > 0) args.AddRange(new[] { "-map", "[a]", "-c:a", "aac", "-b:a", "160k" });
         args.AddRange(Encoders.FileArgs(encoder, 12000));
         args.AddRange(new[] { "-movflags", "+faststart", outp });
         var (code, err) = Run(ffmpeg, args);
@@ -141,32 +142,118 @@ public static class ClipTools
         return code == 0 && File.Exists(outp) ? (true, outp, "") : (false, "", err);
     }
 
-    static string MixFilter(int tracks) => tracks switch
+    static string MixFilter(int tracks) => MixFilter(Enumerable.Range(0, tracks).ToList());
+
+    /// <summary>The chosen audio tracks of input 0 as one stream [a] ("" when none).</summary>
+    static string MixFilter(IReadOnlyList<int> which) => which.Count switch
     {
         0 => "",
-        1 => ";[0:a:0]anull[a]",
-        _ => ";" + string.Concat(Enumerable.Range(0, tracks).Select(i => $"[0:a:{i}]")) + $"amix=inputs={tracks}:normalize=0:duration=longest,alimiter=limit=0.95[a]",
+        1 => $";[0:a:{which[0]}]anull[a]",
+        _ => ";" + string.Concat(which.Select(i => $"[0:a:{i}]")) + $"amix=inputs={which.Count}:normalize=0:duration=longest,alimiter=limit=0.95[a]",
     };
+
+    static IReadOnlyList<int> AllOr(IReadOnlyList<int>? audio, int tracks) =>
+        audio?.Where(i => i >= 0 && i < tracks).Distinct().OrderBy(i => i).ToList() ?? Enumerable.Range(0, tracks).ToList();
+
+    /// <summary>The webhook post's look: the player's name (when set) and the EsteefCap mark as the picture.</summary>
+    public const string DiscordAvatarUrl = "https://raw.githubusercontent.com/Esteef-Ai/EsteefCap/main/docs/images/discord-avatar.png";
+
+    public static Dictionary<string, object> DiscordPayload(AppSettings s, string content)
+    {
+        var p = new Dictionary<string, object> { ["content"] = content, ["avatar_url"] = DiscordAvatarUrl };
+        string name = DiscordUserName(s.DiscordName);
+        if (name != "") p["username"] = name;
+        return p;
+    }
+
+    /// <summary>Discord refuses webhook names with "discord" or "clyde" in them, and over 80 characters.</summary>
+    public static string DiscordUserName(string name)
+    {
+        name = (name ?? "").Trim();
+        if (name.Length > 80) name = name[..80];
+        if (name.Contains("discord", StringComparison.OrdinalIgnoreCase) || name.Contains("clyde", StringComparison.OrdinalIgnoreCase)) return "";
+        return name;
+    }
+
+    /// <summary>
+    /// A copy of a clip with only the chosen parts, to play in the clips window (Windows' player only plays the first
+    /// audio track, so the chosen tracks are mixed into one). Video copied, sound re-encoded; cached in the temp folder.
+    /// </summary>
+    public static (bool ok, string path, string msg) Preview(string ffmpeg, string file, bool video, IReadOnlyList<int> audio)
+    {
+        var info = Probe(ffmpeg, file);
+        var sel = AllOr(audio, info.AudioTracks);
+        bool hasVideo = video && info.Width > 0;
+        if (!hasVideo && sel.Count == 0) return (false, "", "nothing to play: tick the picture or a sound track");
+        string dir = Path.Combine(Path.GetTempPath(), "EsteefCap", "preview");
+        Directory.CreateDirectory(dir);
+        var fi = new FileInfo(file);
+        string key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|{hasVideo}|{string.Join(",", sel)}")))[..16];
+        string outp = Path.Combine(dir, key + (hasVideo ? ".mp4" : ".m4a"));
+        if (File.Exists(outp)) return (true, outp, "");
+        var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-i", file };
+        if (sel.Count > 0) args.AddRange(new[] { "-filter_complex", MixFilter(sel)[1..] });
+        if (hasVideo) { args.AddRange(new[] { "-map", "0:v", "-c:v", "copy" }); if (info.Codec == "hevc") args.AddRange(new[] { "-tag:v", "hvc1" }); }
+        if (sel.Count > 0) args.AddRange(new[] { "-map", "[a]", "-c:a", "aac", "-b:a", "160k" });
+        args.Add(outp);
+        var (code, err) = Run(ffmpeg, args);
+        return code == 0 && File.Exists(outp) ? (true, outp, "") : (false, "", err);
+    }
+
+    /// <summary>
+    /// Saves a copy with the chosen parts next to the clip. With the picture: an .mp4 (video copied). Without: sound only,
+    /// .mp3 when mixed, .m4a with separate tracks. Sound is mixed into one track (plays everywhere) or kept apart.
+    /// </summary>
+    public static (bool ok, string path, string msg) ExportParts(string ffmpeg, string file, bool video, IReadOnlyList<int> audio, bool mixed)
+    {
+        var info = Probe(ffmpeg, file);
+        var sel = AllOr(audio, info.AudioTracks);
+        bool hasVideo = video && info.Width > 0;
+        if (!hasVideo && sel.Count == 0) return (false, "", "nothing to export: tick the picture or a sound track");
+        string baseName = Path.GetFileNameWithoutExtension(file);
+        string ext = hasVideo ? ".mp4" : mixed ? ".mp3" : ".m4a";
+        string tag = hasVideo ? (sel.Count == info.AudioTracks ? "_copy" : sel.Count == 0 ? "_nosound" : "_tracks") : "_audio";
+        string outp = Unique(Path.Combine(Path.GetDirectoryName(file)!, baseName + tag + ext));
+        var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-i", file };
+        bool mixNow = mixed && sel.Count > 1;
+        if (mixNow) args.AddRange(new[] { "-filter_complex", MixFilter(sel)[1..] });
+        if (hasVideo) { args.AddRange(new[] { "-map", "0:v", "-c:v", "copy" }); if (info.Codec == "hevc") args.AddRange(new[] { "-tag:v", "hvc1" }); }
+        if (mixNow) args.AddRange(new[] { "-map", "[a]" });
+        else foreach (int i in sel) args.AddRange(new[] { "-map", $"0:a:{i}" });
+        if (!hasVideo && mixed) args.AddRange(new[] { "-c:a", "libmp3lame", "-b:a", "192k" });
+        else if (mixNow) args.AddRange(new[] { "-c:a", "aac", "-b:a", "192k" });
+        else args.AddRange(new[] { "-c:a", "copy" });
+        args.AddRange(new[] { "-metadata", "comment=EsteefCap by Esteef.Ai" });
+        var names = mixNow ? new List<string> { string.Join(" + ", sel.Select(i => i < info.TrackNames.Count ? info.TrackNames[i] : $"Track {i + 1}")) }
+                           : sel.Select(i => i < info.TrackNames.Count ? info.TrackNames[i] : $"Track {i + 1}").ToList();
+        for (int i = 0; i < names.Count; i++)
+            args.AddRange(new[] { $"-metadata:s:a:{i}", $"title={names[i]}", $"-metadata:s:a:{i}", $"handler_name={names[i]}", $"-disposition:a:{i}", i == 0 ? "default" : "0" });
+        if (hasVideo) args.AddRange(new[] { "-movflags", "+faststart" });
+        args.Add(outp);
+        var (code, err) = Run(ffmpeg, args);
+        return code == 0 && File.Exists(outp) ? (true, outp, "") : (false, "", err);
+    }
 
     /// <summary>
     /// A copy Discord can play: one mixed audio track (Discord's player only plays the first track) and small enough for
     /// the upload limit. The bitrate is worked out from the length; long clips also drop to 720p or 480p.
     /// </summary>
-    public static (bool ok, string path, string msg) ForDiscord(string ffmpeg, string encoder, string file, int maxMB, double shrink = 1.0)
+    public static (bool ok, string path, string msg) ForDiscord(string ffmpeg, string encoder, string file, int maxMB, double shrink = 1.0, IReadOnlyList<int>? audio = null)
     {
         var info = Probe(ffmpeg, file);
+        var sel = AllOr(audio, info.AudioTracks);
         if (info.Seconds <= 0) return (false, "", "could not read the clip");
         double budgetKbit = maxMB * 8.0 * 1024 * 0.90 * shrink;            // 10% headroom for the container
         int audioK = 96;
         int videoK = (int)(budgetKbit / info.Seconds) - audioK;
-        if (info.Bytes <= maxMB * 1024L * 1024 * 0.95 * shrink && info.AudioTracks <= 1 && info.Codec == "h264")
+        if (info.Bytes <= maxMB * 1024L * 1024 * 0.95 * shrink && info.AudioTracks <= 1 && sel.Count == info.AudioTracks && info.Codec == "h264")
             return (true, file, "");                                       // already fits, and one track: send as is
         if (videoK < 150) return (false, "", $"a {info.Seconds:F0} s clip can't fit in {maxMB} MB; trim it first or raise the limit in Settings > Sharing");
         int height = videoK >= 4000 ? Math.Min(info.Height, 1080) : videoK >= 1500 ? Math.Min(info.Height, 720) : Math.Min(info.Height, 480);
         string tmp = Path.Combine(Path.GetTempPath(), $"esteefcap_discord_{Guid.NewGuid():N}.mp4");
         var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-i", file,
-            "-filter_complex", $"[0:v]scale=-2:{height}[v]" + MixFilter(info.AudioTracks), "-map", "[v]" };
-        if (info.AudioTracks > 0) args.AddRange(new[] { "-map", "[a]", "-c:a", "aac", "-b:a", $"{audioK}k" });
+            "-filter_complex", $"[0:v]scale=-2:{height}[v]" + MixFilter(sel), "-map", "[v]" };
+        if (sel.Count > 0) args.AddRange(new[] { "-map", "[a]", "-c:a", "aac", "-b:a", $"{audioK}k" });
         args.AddRange(Encoders.FileArgs(encoder, videoK));
         args.AddRange(new[] { "-movflags", "+faststart", tmp });
         var (code, err) = Run(ffmpeg, args);
@@ -174,7 +261,7 @@ public static class ClipTools
     }
 
     /// <summary>Posts a file to a Discord channel webhook. Retries smaller if Discord says it's too large.</summary>
-    public static async Task<(bool ok, string msg)> ShareToDiscordAsync(AppSettings s, string ffmpeg, string encoder, string file, string game, double seconds)
+    public static async Task<(bool ok, string msg)> ShareToDiscordAsync(AppSettings s, string ffmpeg, string encoder, string file, string game, double seconds, IReadOnlyList<int>? audio = null)
     {
         bool localTest = s.DiscordWebhook.StartsWith("http://127.0.0.1:");                 // self-test server only
         if (string.IsNullOrWhiteSpace(s.DiscordWebhook) || (!s.DiscordWebhook.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !localTest))
@@ -182,14 +269,14 @@ public static class ClipTools
         double shrink = 1.0;
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            var (ok, path, msg) = await Task.Run(() => ForDiscord(ffmpeg, encoder, file, s.DiscordMaxMB, shrink));
+            var (ok, path, msg) = await Task.Run(() => ForDiscord(ffmpeg, encoder, file, s.DiscordMaxMB, shrink, audio));
             if (!ok) return (false, msg);
             try
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
                 using var form = new MultipartFormDataContent();
                 string text = s.DiscordMessage.Replace("{game}", game).Replace("{seconds}", ((int)Math.Round(seconds)).ToString());
-                form.Add(new StringContent(JsonSerializer.Serialize(new { content = text }), Encoding.UTF8, "application/json"), "payload_json");
+                form.Add(new StringContent(JsonSerializer.Serialize(DiscordPayload(s, text)), Encoding.UTF8, "application/json"), "payload_json");
                 var fs = File.OpenRead(path);
                 var sc = new StreamContent(fs);
                 sc.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("video/mp4");

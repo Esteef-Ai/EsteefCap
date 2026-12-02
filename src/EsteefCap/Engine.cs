@@ -28,6 +28,7 @@ public sealed class Engine : IDisposable
     readonly ClipSaver _saver;
     readonly List<AudioTrack> _tracks = new();
     AudioTrack? _gameTrack, _voiceTrack, _micTrack;
+    MicMonitor? _micMonitor;
     bool _micWarned, _audioStopLogged, _disposed;
     int _videoFailures;
     ChunkRecorder? _audioRec, _videoRec;
@@ -100,15 +101,31 @@ public sealed class Engine : IDisposable
         if (_encoder == "libopenh264")
             Notice?.Invoke("EsteefCap: no hardware video encoder", "No NVIDIA, AMD or Intel encoder worked, so EsteefCap is using software encoding. It may lower your game's FPS; try 30 FPS and a lower quality in Settings > Capture.");
 
-        // Highlight suggestions: loud reactions on the mic and in voice chat.
+        // Highlight suggestions: loud reactions in Discord chat (auto) and on the open mic (auto, or over the player's
+        // threshold). The mic is only listened to for its level here, never recorded: push-to-talk or not.
         if (S.HighlightSuggestions)
-            foreach (var (t, where) in new[] { (_micTrack, "on your mic"), (_voiceTrack, "in voice chat") })
+        {
+            if (_voiceTrack != null)
             {
-                if (t == null) continue;
-                var d = new LoudDetector(start => Moments.Add(start, GameForClip, "loud", $"Loud moment {where}"));
+                var d = new LoudDetector(start => Moments.Add(start, GameForClip, "loud", "Loud moment in Discord chat"));
                 _detectors.Add(d);
-                t.Level += d.Feed;
+                _voiceTrack.Level += d.Feed;
             }
+            _micMonitor = new MicMonitor();
+            if (S.LoudMode == "threshold")
+            {
+                var th = new ThresholdDetector(S.LoudThresholdDb, start => Moments.Add(start, GameForClip, "loud", $"Loud moment on your mic (over {S.LoudThresholdDb} dB)"));
+                _micMonitor.Level += th.Feed;
+            }
+            else
+            {
+                var d = new LoudDetector(start => Moments.Add(start, GameForClip, "loud", "Loud moment on your mic"));
+                _detectors.Add(d);
+                int half = 0;                                           // LoudDetector counts 100 ms steps; the monitor gives 50 ms
+                _micMonitor.Level += (t, db) => { if (++half % 2 == 0) d.Feed(t, db); };
+            }
+            _ = _micMonitor.StartAsync(S.MicName);
+        }
 
         if (S.VoiceCommands) _ = StartVoiceAsync();
 
@@ -521,9 +538,9 @@ public sealed class Engine : IDisposable
         if (r.Ok) await ShareAsync(r.Path, GameForClip, r.Seconds);
     }
 
-    public async Task<(bool ok, string msg)> ShareAsync(string path, string game, double seconds)
+    public async Task<(bool ok, string msg)> ShareAsync(string path, string game, double seconds, IReadOnlyList<int>? audio = null)
     {
-        var (ok, msg) = await ClipTools.ShareToDiscordAsync(S, _ffmpeg, _encoder, path, game, seconds);
+        var (ok, msg) = await ClipTools.ShareToDiscordAsync(S, _ffmpeg, _encoder, path, game, seconds, audio);
         Log.Write(ok ? $"shared to Discord: {Path.GetFileName(path)}" : $"Discord share failed: {msg}");
         if (ok) Sounds.Shared(); else Sounds.Error();
         ShareFinished?.Invoke(ok, msg);
@@ -615,6 +632,7 @@ public sealed class Engine : IDisposable
         try { _voice?.Dispose(); } catch { }
         _videoRec?.Dispose();
         _audioRec?.Dispose();
+        _micMonitor?.Dispose();
         foreach (var t in _tracks) t.Dispose();
         Log.Write("engine stopped");
     }

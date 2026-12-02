@@ -146,10 +146,19 @@ public partial class SettingsWindow : Window
         VoiceSecsBox.TextChanged += (_, _) => UpdatePhrases();
         UpdatePhrases();
         HighlightCheck.IsChecked = _s.HighlightSuggestions;
+        (_s.LoudMode == "threshold" ? LoudThresholdRadio : LoudAutoRadio).IsChecked = true;
+        ThresholdSlider.Value = Math.Clamp(_s.LoudThresholdDb, -60, 0);
+        ThresholdSlider.ValueChanged += (_, _) => UpdateMeter();
+        LoudThresholdRadio.Checked += (_, _) => UpdateMeter(); LoudAutoRadio.Checked += (_, _) => UpdateMeter();
+        MeterArea.SizeChanged += (_, _) => UpdateMeter();
+        MicCombo.SelectionChanged += (_, _) => StartMeter();
+        StartMeter();
+        Closed += (_, _) => { _meter?.Dispose(); _meter = null; };
 
         WebhookBox.Text = _s.DiscordWebhook;
         DiscordMBBox.Text = _s.DiscordMaxMB.ToString();
         DiscordMsgBox.Text = _s.DiscordMessage;
+        DiscordNameBox.Text = _s.DiscordName;
         ClipMintBox.Text = _s.ClipMintPath;
         string found = App.Demo ? "" : ClipTools.FindClipMint(_s);
         ClipMintHint.Text = found != "" ? $"Found: {found}. \"Send to ClipMint\" in Clips opens it with your clip ready to drop in."
@@ -176,7 +185,7 @@ public partial class SettingsWindow : Window
             $"\"{w}, clip and share\"  saves {secs} and posts it to Discord\n" +
             $"\"{w}, extend that\"  makes the last clip longer\n" +
             $"\"{w}, mark that\" / \"{w}, bookmark\"  bookmarks the moment\n" +
-            $"\"{w}, audio clip\"  saves your Discord voice chat only (the Discord audio key's length; \"{w}, audio clip one minute\" works too)";
+            $"\"{w}, audio clip\"  saves your Discord voice chat, with you while push-to-talk was held (the Discord audio key's length; \"{w}, audio clip one minute\" works too)";
     }
 
     void AddProfileRow(string exe, int fps, int mbps, bool never)
@@ -209,7 +218,7 @@ public partial class SettingsWindow : Window
         try
         {
             using var http = new System.Net.Http.HttpClient();
-            var body = new System.Net.Http.StringContent(System.Text.Json.JsonSerializer.Serialize(new { content = "EsteefCap is connected. Clips will be posted here." }),
+            var body = new System.Net.Http.StringContent(System.Text.Json.JsonSerializer.Serialize(ClipTools.DiscordPayload(new AppSettings { DiscordName = DiscordNameBox.Text }, "EsteefCap is connected. Clips will be posted here.")),
                                                          System.Text.Encoding.UTF8, "application/json");
             var r = await http.PostAsync(url, body);
             WebhookResult.Text = r.IsSuccessStatusCode ? "Sent. Check the channel." : $"Discord said {(int)r.StatusCode}.";
@@ -278,6 +287,42 @@ public partial class SettingsWindow : Window
             };
             if (b != null) { box.Text = b; e.Handled = true; }
         };
+    }
+
+    // ---------- mic meter (Voice tab) ----------
+    MicMonitor? _meter;
+    double _meterDb = -90, _meterPeak = -90;
+    DateTime _peakAt;
+
+    void StartMeter()
+    {
+        _meter?.Dispose(); _meter = null;
+        if (App.Demo) { _meterDb = -27; _meterPeak = -14; UpdateMeter(); return; }
+        string name = MicCombo.SelectedItem is string m && m != DefaultMic ? m : "";
+        var mon = new MicMonitor();
+        mon.Level += (_, db) => Dispatcher.BeginInvoke(() =>
+        {
+            _meterDb = db;
+            if (db > _meterPeak || DateTime.UtcNow - _peakAt > TimeSpan.FromSeconds(2)) { _meterPeak = db; _peakAt = DateTime.UtcNow; }
+            UpdateMeter();
+        });
+        _meter = mon;
+        _ = mon.StartAsync(name);
+    }
+
+    void UpdateMeter()
+    {
+        double w = MeterArea.ActualWidth;
+        if (w <= 0) return;
+        double X(double db) => Math.Clamp((db + 60) / 60, 0, 1) * w;
+        MeterFill.Width = X(_meterDb);
+        bool th = LoudThresholdRadio.IsChecked == true;
+        MeterLine.Visibility = th ? Visibility.Visible : Visibility.Hidden;
+        MeterLine.Margin = new Thickness(Math.Max(0, X(ThresholdSlider.Value) - 1), 0, 0, 0);
+        MeterFill.Fill = (System.Windows.Media.Brush)FindResource(th && _meterDb >= ThresholdSlider.Value ? "Rust" : "BrassDim");
+        ThresholdSlider.IsEnabled = th;
+        ThresholdText.Text = $"Your mic now: {(_meterDb < -89 ? "silent" : $"{_meterDb:F0} dB")} (loudest lately {(_meterPeak < -89 ? "-" : $"{_meterPeak:F0} dB")})."
+            + (th ? $" Line: {ThresholdSlider.Value:F0} dB. Talk and laugh as usual and set the line just above your normal talking, below a shout." : " Pick \"My threshold\" to set your own line.");
     }
 
     void AddFixedRow(string key, int seconds) => AddKeyRow(FixedPanel, _fixedRows, key, seconds);
@@ -411,11 +456,15 @@ public partial class SettingsWindow : Window
         s.VoiceClipSeconds = Num(VoiceSecsBox, "\"Clip that\" length", 5, 600);
         s.VoiceConfidence = Num(VoiceConfBox, "How sure", 30, 99);
         s.HighlightSuggestions = HighlightCheck.IsChecked == true;
+        s.LoudMode = LoudThresholdRadio.IsChecked == true ? "threshold" : "auto";
+        s.LoudThresholdDb = (int)Math.Round(ThresholdSlider.Value);
 
         s.DiscordWebhook = WebhookBox.Text.Trim();
         if (s.DiscordWebhook != "" && !s.DiscordWebhook.StartsWith("https://")) errors.Add("The Discord webhook must start with https://");
         s.DiscordMaxMB = Num(DiscordMBBox, "Upload limit", 1, 500);
         s.DiscordMessage = DiscordMsgBox.Text;
+        s.DiscordName = DiscordNameBox.Text.Trim();
+        if (s.DiscordName != "" && ClipTools.DiscordUserName(s.DiscordName) == "") errors.Add("Discord doesn't allow \"Discord\" or \"Clyde\" in a post's name.");
         s.ClipMintPath = ClipMintBox.Text.Trim();
         s.StartWithWindows = StartupCheck.IsChecked == true;
         s.CheckForUpdates = UpdatesCheck.IsChecked == true;
