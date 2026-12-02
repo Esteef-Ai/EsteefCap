@@ -1,6 +1,6 @@
 # Testing EsteefCap
 
-Thanks for testing. This is an early build (0.3.1): it works on the developer's PC, and your PC is the real test.
+Thanks for testing. This is an early build (0.3.2): it works on the developer's PC, and your PC is the real test.
 
 ## What you need
 
@@ -10,9 +10,9 @@ Thanks for testing. This is an early build (0.3.1): it works on the developer's 
 
 ## Install
 
-**Already on 0.2.0 or 0.3.0?** Right-click the tray icon, then **Check for updates**. **On 0.1.x?** Quit it from the tray, unzip 0.3.1 over the old folder (or anywhere), and start it: your settings are kept. From 0.2.0 on, right-click the tray icon, then **Check for updates** installs new versions for you.
+**Already on 0.2.0 or newer?** Right-click the tray icon, then **Check for updates**. **On 0.1.x?** Quit it from the tray, unzip 0.3.2 over the old folder (or anywhere), and start it: your settings are kept. From 0.2.0 on, right-click the tray icon, then **Check for updates** installs new versions for you.
 
-1. Download **`EsteefCap-0.3.1-portable.zip`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases) (143 MB).
+1. Download **`EsteefCap-0.3.2-portable.zip`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases) (143 MB).
 2. Unzip it anywhere, for example to your Desktop. You get an `EsteefCap` folder: **keep it together**, because `EsteefCap.exe` needs the `ffmpeg` folder beside it. Double-click `EsteefCap.exe`.
 3. Windows may say *"Windows protected your PC"* because the exe isn't signed yet. Click **More info**, then **Run anyway**.
 4. EsteefCap sits in the **system tray** (the icons by the clock; you may need to click the `^` arrow). The first start opens the settings window.
@@ -37,6 +37,10 @@ Thanks for testing. This is an early build (0.3.1): it works on the developer's 
 | *(no key yet)* clip and share | Set one under *Hotkeys* to save and post to Discord in one press |
 
 You can change all of these in the settings. Sounds: **tick** = key counted, **chime** (and a voice saying the length) = saved, **two rising notes** = bookmarked, **three rising notes** = posted to Discord, **three beeps** = buffer limit, **low tone** = could not save. If you ask for more than has been recorded so far, the voice says "only N seconds".
+
+## New in 0.3.2
+
+- **Boof Launcher:** while EsteefCap is running, its tile moves to the top of the Boof Launcher. Right-click the tray icon > **Open the Boof Launcher** (or press *Show when running* on the tile) and let the browser talk to apps on this PC when it asks. EsteefCap only answers "running, version x" on this PC (127.0.0.1:47933); nothing the page sends makes it do anything.
 
 ## New in 0.3.1
 
@@ -87,7 +91,7 @@ Other things under **right-click tray icon, then Logs**:
 | Open log folder | `%APPDATA%\EsteefCap` (log, older log, settings) |
 | Open buffer folder | The rolling recording (deleted and refilled all the time) |
 
-## Known limits in 0.3.1
+## Known limits in 0.3.2
 
 - Record from now: if a game restarts its capture during a recording (window resized, or it crashed and came back), only the part after that is saved. A window that is resized keeps its first size (scaled to fit).
 - Recording another window while a game is also running records that window's picture, but not its sound (the game keeps its track).
