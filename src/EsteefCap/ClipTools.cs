@@ -94,10 +94,20 @@ public static class ClipTools
     }
 
     /// <summary>Output options for sound only, from input 0: every track copied apart (with names), or all mixed into one MP3.</summary>
-    public static List<string> AudioOutArgs(IReadOnlyList<string> trackNames, bool mixed, int? only = null)
+    public static List<string> AudioOutArgs(IReadOnlyList<string> trackNames, bool mixed, IReadOnlyList<int>? only = null)
     {
-        if (only is int k)   // one track: as is in an .m4a, or as an .mp3
+        if (only != null && only.Count > 1)   // several tracks into one (the Discord chat plus your push-to-talk mic)
         {
+            string ins = string.Concat(only.Select(i => $"[0:a:{i}]"));
+            var o = new List<string> { "-filter_complex", $"{ins}amix=inputs={only.Count}:duration=longest:normalize=0[a]", "-map", "[a]" };
+            o.AddRange(mixed ? new[] { "-c:a", "libmp3lame", "-b:a", "192k" } : new[] { "-c:a", "aac", "-b:a", "192k" });
+            string t = only[0] < trackNames.Count ? trackNames[only[0]] : "Audio";
+            o.AddRange(new[] { "-metadata", "comment=EsteefCap by Esteef.Ai", "-metadata:s:a:0", $"title={t}", "-metadata:s:a:0", $"handler_name={t}" });
+            return o;
+        }
+        if (only is { Count: 1 } one)   // one track: as is in an .m4a, or as an .mp3
+        {
+            int k = one[0];
             string t = k < trackNames.Count ? trackNames[k] : "Audio";
             var o = new List<string> { "-map", $"0:a:{k}" };
             o.AddRange(mixed ? new[] { "-c:a", "libmp3lame", "-b:a", "192k" } : new[] { "-c", "copy" });

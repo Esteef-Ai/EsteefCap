@@ -87,14 +87,14 @@ Clips are saved as MP4 in your clips folder (by default `Videos\EsteefCap`), wit
 
 ## 4. Discord audio keys: clips of your friends
 
-A **Discord audio key** (default **Ctrl+Shift+F10** = the last 60 seconds) is a Discord voice recorder. One press saves what you **heard in your Discord voice call**: your friends, bots and soundboards. It never includes your microphone or the game, so it is just them.
+A **Discord audio key** (default **Ctrl+Shift+F10** = the last 60 seconds) is a Discord voice recorder. One press saves what you **heard in your Discord voice call**: your friends, bots and soundboards. It never includes the game or an open mic. If you set your **push-to-talk key** on the Audio tab, your own voice is mixed in, but only while you held that key: exactly what your friends heard.
 
 - It saves an audio file in a `Discord` folder inside your clips folder, e.g. `Discord_2026-12-01_22-10-48_20s_audio.m4a`.
 - Choose the format under the keys on the Hotkeys tab: **.m4a** (smaller, no quality loss) or **.mp3** (plays anywhere).
 - Add more keys with **Add a Discord audio key**, each with its own length.
 - The voice command **"Cap, audio clip"** does the same (see [6](#6-voice-commands)).
 
-It records the program named on the **Audio** tab under *Voice chat app* (Discord.exe by default) and everything that program starts, so a different voice app works too if you put its program name there. The *Voice chat* track must be turned on.
+It records the program named on the **Audio** tab under *Voice chat app* (Discord.exe by default) and everything that program starts, so a different voice app works too if you put its program name there.
 
 **Without a game running:** normally EsteefCap keeps only a few seconds of sound when no game is open. To save Discord audio while you are just hanging out in a call, turn on *Keep Discord voice chat when no game is running* on the **Audio** tab. The Discord audio keys can then reach back as far as your buffer.
 
@@ -110,8 +110,8 @@ What gets recorded depends on what is in front when you press it:
 
 | In front | Picture | Sound |
 |---|---|---|
-| The game EsteefCap is already recording | The game, no mouse pointer | The game's usual tracks: game, voice chat, mic |
-| Any other window (a browser, an editor, a video) | That window, with the mouse pointer | **All audio**: everything you hear on track 1, voice chat and mic on their own tracks |
+| The game EsteefCap is already recording | The game, no mouse pointer | Like any game clip (see [Audio](#11-audio-tracks)) |
+| Any other window (a browser, an editor, a video) | That window, with the mouse pointer | **All audio**: everything you hear on track 1, Discord chat and your push-to-talk mic on their own tracks |
 | The desktop (nothing in front) | The whole screen the mouse is on, with the pointer | **All audio**, the same way |
 
 - The tray icon has a red dot while recording.
@@ -132,11 +132,11 @@ Off by default. Turn them on on the **Voice** tab. You say the wake word first, 
 | "Cap, clip and share" | Saves 30 seconds and posts it to your Discord channel |
 | "Cap, extend that" | Makes the last clip longer, like the extend key |
 | "Cap, mark that" or "Cap, bookmark" | Bookmarks the moment |
-| "Cap, audio clip" | Saves your Discord voice chat only, the length of your first Discord audio key. "Cap, audio clip one minute" (or any length above) works too |
+| "Cap, audio clip" | Saves your Discord voice chat (plus you, while push-to-talk was held), the length of your first Discord audio key. "Cap, audio clip one minute" (or any length above) works too |
 
 Good to know:
 
-- EsteefCap listens to **your microphone only**, never to voice chat, so a friend can't trigger it.
+- EsteefCap listens to **your microphone only**, never to voice chat, so a friend can't trigger it. Listening is not recording: nothing it hears is saved.
 - Speech is recognised **on your PC** by Windows' own recogniser. Nothing is sent anywhere. It needs the English speech recogniser that comes with Windows (*Settings > Time & language > Speech*).
 - The clip ends where you **started** speaking, not when you finished, so saying the command doesn't cut off the moment.
 - Short, distinct wake words work best: Cap, Clipper, Replay. If it triggers by itself, raise *How sure it must be*; if it misses you, lower it.
@@ -164,7 +164,7 @@ Double-click the tray icon (or *Clips and moments…* in its menu).
 - **Show in folder** opens Explorer with the file selected.
 - **Delete (Recycle Bin)** moves it to the Recycle Bin, so you can get it back.
 
-**Sound only / Export audio**: saves the sound of a clip without the picture. *Separate tracks (.m4a)* keeps game, voice chat and mic apart; *Mixed into one (.mp3)* plays anywhere.
+**Sound only / Export audio**: saves the sound of a clip without the picture. *Separate tracks (.m4a)* keeps the tracks apart; *Mixed into one (.mp3)* plays anywhere.
 
 ## 8. Sharing: Discord, vertical, ClipMint
 
@@ -221,14 +221,18 @@ Copies that leave your PC (Discord posts, vertical clips) are always made in H.2
 
 ![Audio tab](images/settings-audio.png)
 
-Every clip has the sound in **separate tracks**, so you can mute your mic or the chat afterwards in any video editor:
+**What game clips record** is your choice:
+
+- **Game sound only**: one track, just the game.
+- **Game + Discord chat** (the default): separate tracks, so you can turn the chat down or off afterwards in any video editor.
 
 | Track | What's in it |
 |---|---|
-| Game | Only the game's sound, nothing else |
-| Voice chat | Your voice chat app (Discord.exe by default) and the programs it starts |
-| Microphone | Your mic. *Automatic* picks the mic of the headset your sound plays on; choose another if that isn't the one you talk into. EsteefCap warns you if the mic track stays silent |
-| Everything you hear | Optional (*Also a track with everything you hear*): the full mix of your PC |
+| 1. Game | Only the game's sound, nothing else |
+| 2. Discord chat | Everything your voice chat app plays (Discord.exe by default, and the programs it starts): your friends, bots, soundboards |
+| 3. You (push-to-talk) | Only if you set a push-to-talk key: your mic, **only while that key is held**, silent the rest of the time |
+
+**EsteefCap never records an open mic.** Discord doesn't play your own voice back to you, so your voice can't be taken from Discord's sound. Instead, type your Discord **push-to-talk key** on the Audio tab (click the box, then press the key or mouse button: Mouse 4, Mouse 5 and the middle button work). EsteefCap only watches whether that key is held, so Discord still gets it, and records your mic only while it's down: what your friends heard. Leave the box empty and your voice is never recorded (also the right choice if you use voice activity in Discord). *Microphone* picks which mic; *Automatic* picks the mic of the headset your sound plays on.
 
 Most players play only the **first** track (the game). To hear all of them, open the clip in an editor, or use *Export audio*, *Share to Discord* or *Make vertical*, which mix them.
 
@@ -270,7 +274,8 @@ Use the buttons to hear each one, and the slider to set the volume. *Say the cli
 | Nothing is recorded in a game | If the game runs in a window, add it on the Capture tab. The status line in the tray menu says what EsteefCap is doing. |
 | A key does nothing | Another program may use it: the Hotkeys tab shows clashes in red. Pick another key. |
 | The clip has no sound from my friends | Most players play only track 1 (the game). Check the other tracks in an editor, or use a Discord audio key for the voice chat alone. |
-| The mic track is silent | Pick your mic by hand on the Audio tab. |
+| The mic track is silent | Pick your mic by hand on the Audio tab. Your track is silent on purpose except while your push-to-talk key is held. |
+| My voice isn't in clips | Set your Discord push-to-talk key on the Audio tab. Without one, EsteefCap never records your mic. |
 | Clips don't play or have no thumbnails | They may be H.265 on a PC without HEVC Video Extensions. Install them from the Microsoft Store, or set the encoder to an H.264 one. |
 | Voice commands don't work | The Voice tab says why (for example, no English speech recogniser). Check that your mic is the one picked on the Audio tab. |
 | A clip is shorter than asked | The buffer only has what was recorded since the game started (or since settings were saved). |

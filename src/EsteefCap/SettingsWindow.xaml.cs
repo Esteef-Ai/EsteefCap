@@ -105,10 +105,9 @@ public partial class SettingsWindow : Window
         BitrateBox.Text = _s.BitrateMbps.ToString();
         BitrateBox.TextChanged += (_, _) => UpdateEstimate();
 
-        GameTrackCheck.IsChecked = _s.GameTrack;
-        VoiceTrackCheck.IsChecked = _s.VoiceTrack;
+        (_s.ClipAudio == "game" ? ClipGameRadio : ClipDiscordRadio).IsChecked = true;
+        SetupPttBox(PttKeyBox, _s.PttKey);
         VoiceAppBox.Text = _s.VoiceApp;
-        MicTrackCheck.IsChecked = _s.MicTrack;
         MicCombo.Items.Add(DefaultMic);
         try
         {
@@ -127,7 +126,6 @@ public partial class SettingsWindow : Window
         }
         catch { }
         if (App.Demo) MicHint.Text = "Automatic picks \"Headset Microphone\" (the mic on the headset your sound plays on). If that isn't the mic you talk into, pick yours. EsteefCap warns you if the mic track stays silent.";
-        MixTrackCheck.IsChecked = _s.MixTrack;
 
         BufferMinutesBox.Text = (_s.BufferSeconds / 60.0).ToString("0.#", CultureInfo.InvariantCulture);
         BufferMinutesBox.TextChanged += (_, _) => UpdateEstimate();
@@ -265,6 +263,23 @@ public partial class SettingsWindow : Window
         box.LostKeyboardFocus += (_, _) => _app.ResumeHotkeys();
     }
 
+    /// <summary>Like a hotkey box, but takes one key (no Ctrl+ combos needed) or a mouse button, and never registers anything:
+    /// EsteefCap only watches whether it's held, so Discord keeps getting it.</summary>
+    void SetupPttBox(TextBox box, string value)
+    {
+        SetupKeyBox(box, value);
+        box.ToolTip = "Click, then press your Discord push-to-talk key or mouse button. Backspace clears.";
+        box.PreviewMouseDown += (_, e) =>
+        {
+            if (!box.IsKeyboardFocused) return;          // the first click only selects the box
+            string? b = e.ChangedButton switch
+            {
+                MouseButton.Middle => "Middle mouse", MouseButton.XButton1 => "Mouse 4", MouseButton.XButton2 => "Mouse 5", _ => null,
+            };
+            if (b != null) { box.Text = b; e.Handled = true; }
+        };
+    }
+
     void AddFixedRow(string key, int seconds) => AddKeyRow(FixedPanel, _fixedRows, key, seconds);
     void AddAudioKey_Click(object sender, RoutedEventArgs e) => AddKeyRow(AudioKeyPanel, _audioRows, "", 60);
 
@@ -349,7 +364,7 @@ public partial class SettingsWindow : Window
         s.AudioFormat = AudioMixedRadio.IsChecked == true ? "mixed" : "tracks";
         s.RecordKey = RecordKeyBox.Text;
         s.KeepAudioWithoutGame = KeepAudioCheck.IsChecked == true;
-        var allKeys = new[] { s.TapKey, s.ExtendKey, s.BookmarkKey, s.ShareKey, s.RecordKey }.Concat(s.FixedKeys.Select(f => f.Key))
+        var allKeys = new[] { s.TapKey, s.ExtendKey, s.BookmarkKey, s.ShareKey, s.RecordKey, PttKeyBox.Text }.Concat(s.FixedKeys.Select(f => f.Key))
                       .Concat(s.AudioKeys.Select(f => f.Key)).Where(k => k != "").ToList();
         foreach (var dup in allKeys.GroupBy(k => k, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             errors.Add($"{dup.Key} is used for more than one thing.");
@@ -368,12 +383,14 @@ public partial class SettingsWindow : Window
         }).ToList();
         s.BitrateMbps = Num(BitrateBox, "Quality", 2, 300);
 
-        s.GameTrack = GameTrackCheck.IsChecked == true;
-        s.VoiceTrack = VoiceTrackCheck.IsChecked == true;
+        s.GameTrack = true;
+        s.ClipAudio = ClipGameRadio.IsChecked == true ? "game" : "game+discord";
+        s.VoiceTrack = true;
+        s.PttKey = PttKeyBox.Text;
+        if (s.PttKey != "" && PushToTalk.Parse(s.PttKey) == null) errors.Add($"\"{s.PttKey}\" is not a push-to-talk key.");
         s.VoiceApp = VoiceAppBox.Text.Trim();
-        s.MicTrack = MicTrackCheck.IsChecked == true;
         s.MicName = MicCombo.SelectedItem is string m && m != DefaultMic ? m : "";
-        s.MixTrack = MixTrackCheck.IsChecked == true;
+        s.MixTrack = false;
 
         if (double.TryParse(BufferMinutesBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double min) && min >= 0.5 && min <= 120)
             s.BufferSeconds = (int)Math.Round(min * 60);

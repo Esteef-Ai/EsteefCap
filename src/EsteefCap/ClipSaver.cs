@@ -43,7 +43,8 @@ public sealed class ClipSaver
     public bool IsHeld(Chunk c) { lock (_held) return _held.Contains(c.Path); }
 
     /// <summary>Saves [end - seconds, end] to <paramref name="outPath"/> (replacing it if it exists).</summary>
-    public async Task<ClipResult> SaveAsync(double end, double seconds, string outPath, string tempFolder, IReadOnlyList<string> trackNames)
+    /// <param name="streams">Which of the buffer's audio tracks to keep, in order (null = all); <paramref name="trackNames"/> names the kept ones.</param>
+    public async Task<ClipResult> SaveAsync(double end, double seconds, string outPath, string tempFolder, IReadOnlyList<string> trackNames, IReadOnlyList<int>? streams = null)
     {
         await _one.WaitAsync();
         List<Chunk> used = new();
@@ -96,7 +97,11 @@ public sealed class ClipSaver
             if (auds.Count > 0)
                 args.AddRange(new[] { "-ss", F(Math.Max(0, vStart - auds[0].Start)), "-t", F(len), "-itsoffset", F(-AacPriming), "-i", ats });
             args.AddRange(new[] { "-map", "0:v" });
-            if (auds.Count > 0) args.AddRange(new[] { "-map", "1:a" });
+            if (auds.Count > 0)
+            {
+                if (streams == null) args.AddRange(new[] { "-map", "1:a" });
+                else foreach (int i in streams) args.AddRange(new[] { "-map", $"1:a:{i}" });
+            }
             args.AddRange(new[] { "-c", "copy", "-metadata", "comment=EsteefCap by Esteef.Ai" });
             if (Hevc) args.AddRange(new[] { "-tag:v", "hvc1" });
             for (int i = 0; i < trackNames.Count && auds.Count > 0; i++)
@@ -120,7 +125,7 @@ public sealed class ClipSaver
     }
 
     /// <summary>Saves [end - seconds, end] of sound only: an .m4a with the tracks kept apart, or (mixed) one .mp3.</summary>
-    public async Task<ClipResult> SaveAudioAsync(double end, double seconds, string outPath, string tempFolder, IReadOnlyList<string> trackNames, bool mixed, int? only = null)
+    public async Task<ClipResult> SaveAudioAsync(double end, double seconds, string outPath, string tempFolder, IReadOnlyList<string> trackNames, bool mixed, IReadOnlyList<int>? only = null)
     {
         await _one.WaitAsync();
         List<Chunk> used = new();

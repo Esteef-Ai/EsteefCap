@@ -52,7 +52,7 @@
                         <Button Content="Add a key" HorizontalAlignment="Left" Click="AddFixed_Click" Margin="0,6,0,0"/>
 
                         <TextBlock Style="{StaticResource Head}" Text="Discord audio keys"/>
-                        <TextBlock Style="{StaticResource Hint}" Text="A Discord audio recorder for clips of your friends: one press saves that many seconds of your Discord voice chat (everyone you hear in the call, bots and soundboards too). Never your mic, never the game. It uses the voice chat app from the Audio tab. Without a game running, turn on &quot;Keep Discord voice chat when no game is running&quot; (Audio tab)."/>
+                        <TextBlock Style="{StaticResource Hint}" Text="A Discord audio recorder for clips of your friends: one press saves that many seconds of your Discord voice chat (everyone you hear in the call, bots and soundboards too). Never the game and never an open mic: with a push-to-talk key (Audio tab) your voice is mixed in only while you held it. It uses the voice chat app from the Audio tab. Without a game running, turn on &quot;Keep Discord voice chat when no game is running&quot; (Audio tab)."/>
                         <StackPanel x:Name="AudioKeyPanel"/>
                         <Button Content="Add a Discord audio key" HorizontalAlignment="Left" Click="AddAudioKey_Click" Margin="0,6,0,0"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -62,7 +62,7 @@
                         </StackPanel>
 
                         <TextBlock Style="{StaticResource Head}" Text="Record from now key"/>
-                        <TextBlock Style="{StaticResource Hint}" Text="Not retroactive: press once to start recording the window in front (the whole screen if you're on the desktop), press again to stop and save. Any length. The game you're playing is recorded as usual (no mouse pointer, its own sound tracks). Other windows and the desktop are recorded with the pointer and all audio: everything you hear on track 1, voice chat and mic on their own tracks. The tray icon gets a red dot while recording."/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Not retroactive: press once to start recording the window in front (the whole screen if you're on the desktop), press again to stop and save. Any length. The game you're playing is recorded as usual (no mouse pointer, its own sound tracks). Other windows and the desktop are recorded with the pointer and all audio: everything you hear on track 1, Discord chat and your push-to-talk mic on their own tracks. The tray icon gets a red dot while recording."/>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <TextBlock Text="Key"/>
@@ -104,7 +104,7 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,10,10">
                         <TextBlock Style="{StaticResource Head}" Text="Voice commands"/>
-                        <TextBlock Style="{StaticResource Hint}" Text="Say the wake word first, e.g. &quot;Cap, clip that&quot;. EsteefCap listens to your microphone only (never voice chat, so a friend can't trigger it), recognises speech on this PC with Windows' own recogniser (nothing is sent anywhere), and only knows the phrases below. The clip ends when you STARTED speaking."/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Say the wake word first, e.g. &quot;Cap, clip that&quot;. EsteefCap listens to your microphone only (never voice chat, so a friend can't trigger it), recognises speech on this PC with Windows' own recogniser (nothing is sent anywhere), and only knows the phrases below. The clip ends when you STARTED speaking. Listening is not recording: nothing it hears is saved."/>
                         <CheckBox x:Name="VoiceCheck" Content="Turn on voice commands"/>
                         <TextBlock x:Name="VoiceStatusText" Style="{StaticResource Hint}"/>
                         <Grid>
@@ -121,7 +121,7 @@
                         <TextBlock Style="{StaticResource Hint}" Text="Short, distinct wake words work best (Cap, Clipper, Replay). Raise &quot;how sure&quot; if it triggers by itself; lower it if it misses you. It uses the same microphone as the Audio tab."/>
 
                         <TextBlock Style="{StaticResource Head}" Text="Highlight suggestions"/>
-                        <CheckBox x:Name="HighlightCheck" Content="Suggest loud moments (laughing, shouting) on my mic and in voice chat"/>
+                        <CheckBox x:Name="HighlightCheck" Content="Suggest loud moments (laughing, shouting) in Discord chat and on my push-to-talk mic"/>
                         <TextBlock Style="{StaticResource Hint}" Text="Suggestions show up in Clips and moments, ready to save. Nothing is saved by itself."/>
                     </StackPanel>
                 </ScrollViewer>
@@ -178,19 +178,28 @@
             <TabItem Header="Audio">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,10,10">
-                        <TextBlock Style="{StaticResource Head}" Text="Separate audio tracks"/>
-                        <TextBlock Style="{StaticResource Hint}" Text="Each source is its own track in the clip, so you can mute your mic or the chat afterwards in any editor."/>
-                        <CheckBox x:Name="GameTrackCheck" Content="Game sound (only the game, nothing else)"/>
+                        <TextBlock Style="{StaticResource Head}" Text="What game clips record"/>
+                        <RadioButton x:Name="ClipGameRadio" GroupName="ca" Content="Game sound only"/>
+                        <RadioButton x:Name="ClipDiscordRadio" GroupName="ca" Content="Game + Discord chat (game on track 1, Discord on track 2)"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Discord chat is everything Discord plays: your friends, bots and soundboards. Each is its own track, so you can turn the chat down or off in any editor. Many players only play track 1 (the game); Share to Discord and vertical copies mix all tracks into one."/>
                         <StackPanel Orientation="Horizontal">
-                            <CheckBox x:Name="VoiceTrackCheck" Content="Voice chat app:" Margin="0,4,10,4"/>
+                            <TextBlock Text="Voice chat app:" VerticalAlignment="Center" Margin="0,4,10,4" Width="110"/>
                             <TextBox x:Name="VoiceAppBox" Width="200"/>
                         </StackPanel>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Your voice: push-to-talk only"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="EsteefCap never records an open mic. Discord doesn't play your own voice back to you, so to put you in clips, enter your Discord push-to-talk key: your mic is recorded only while that key is held, exactly what your friends heard. Leave it empty and your voice is never recorded. With voice activity in Discord, leave it empty."/>
                         <StackPanel Orientation="Horizontal">
-                            <CheckBox x:Name="MicTrackCheck" Content="Microphone:" Margin="0,4,10,4"/>
+                            <TextBlock Text="Push-to-talk key:" VerticalAlignment="Center" Margin="0,4,10,4" Width="110"/>
+                            <TextBox x:Name="PttKeyBox" Width="200"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Hint}" Text="Click the box, then press your push-to-talk key or mouse button (Mouse 4, Mouse 5, middle). Backspace clears." Margin="120,0,0,6"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Microphone:" VerticalAlignment="Center" Margin="0,4,10,4" Width="110"/>
                             <ComboBox x:Name="MicCombo" Width="360"/>
                         </StackPanel>
-                        <TextBlock x:Name="MicHint" Style="{StaticResource Hint}" Margin="104,0,0,6"/>
-                        <CheckBox x:Name="MixTrackCheck" Content="Also a track with everything you hear (full mix)"/>
+                        <TextBlock x:Name="MicHint" Style="{StaticResource Hint}" Margin="120,0,0,6"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="With Game + Discord chat, you are track 3 (silent except while you hold the key). Discord audio keys mix you in with your friends."/>
 
                         <TextBlock Style="{StaticResource Head}" Text="When no game is running"/>
                         <CheckBox x:Name="KeepAudioCheck" Content="Keep Discord voice chat when no game is running (for the Discord audio keys)"/>

@@ -69,7 +69,14 @@ The owner's four ideas from 2026-12-01, with their answers: separate tracks with
 - **H.265 by default** (`Encoders.Resolve("auto")`): hevc_nvenc / hevc_amf / hevc_qsv when a one-frame test passes **and** Windows has an HEVC decoder (`MFTEnumEx` for a Media Foundation HEVC decoder MFT: without the HEVC Video Extensions the Clips window, Media Player and Explorer can't show the clips). Otherwise the H.264 chain as before. MP4s get `-tag:v hvc1`. Shared copies (`FileArgs`) always use the H.264 encoder on the same hardware, and *Share to Discord* only posts a clip as is when it is already H.264. Settings saved before 0.3 with 0.1's `h264_nvenc` default become `auto` (`SettingsVersion`).
 - **Guide pictures:** `--demo` makes the screenshot modes show made-up microphones, programs, moments and status; `docs/images` is rendered from a scratch data folder with made-up paths.
 
-Verified by `--record-test` (13/13 after the changes; 12/12 before, 20 s buffer): 35 s game recording (+16 ms), other window 14.8 of 15 s (+13.6 ms), a still WPF window 7.8 of 8 s with a clean stop, the whole screen, audio keys and export, no-game audio 10.8 s (off) / 20 s (on); plus `--features-test` 17/17 and the regression self-test (+9.5 ms, tap end +23 ms).
+**0.3.1, no open mic (owner: "the open mic audio should never be recorded, it must come through discord"):**
+- Discord never plays your own voice back, so it can't come from Discord's loopback. The mic track exists only when a **push-to-talk key** is set (`PttKey`), and `AudioTrack.Gate` keeps it silent unless `PushToTalk.IsDown` (GetAsyncKeyState, so Discord still gets the key; RegisterHotKey would swallow it). 5 ms fades, no clicks. Mouse 4/5 and middle button work. `Peak` is measured before the gate, so the silent-mic warning still means a wrong device.
+- `ClipAudio`: "game" (one track) or "game+discord" (game, Discord chat, you on push-to-talk: separate tracks, the owner's choice over mixing). The voice chat track is always buffered for the Discord audio keys; `ClipSaver.SaveAsync(streams)` maps only the chosen ones. Window/desktop recordings keep all audio.
+- Discord audio keys mix the voice chat with the push-to-talk mic (amix, re-encoded AAC or MP3).
+- The *Everything you hear* track option is gone (it held the voice chat, which "Game sound only" must not). SettingsVersion 4 migrates: VoiceTrack off → ClipAudio "game"; MicTrack is ignored, so upgrading stops any open mic at once.
+- Settings stay open after Save (Cancel became Close).
+
+Verified by `--record-test` (0.3.1: 15/15 with the no-open-mic and game-only checks, features 18/18; 0.3.0: 13/13 after the changes; 12/12 before, 20 s buffer): 35 s game recording (+16 ms), other window 14.8 of 15 s (+13.6 ms), a still WPF window 7.8 of 8 s with a clean stop, the whole screen, audio keys and export, no-game audio 10.8 s (off) / 20 s (on); plus `--features-test` 17/17 and the regression self-test (+9.5 ms, tap end +23 ms).
 
 ## How it works
 

@@ -1,6 +1,6 @@
 # Testing EsteefCap
 
-Thanks for testing. This is an early build (0.3.0): it works on the developer's PC, and your PC is the real test.
+Thanks for testing. This is an early build (0.3.1): it works on the developer's PC, and your PC is the real test.
 
 ## What you need
 
@@ -10,16 +10,16 @@ Thanks for testing. This is an early build (0.3.0): it works on the developer's 
 
 ## Install
 
-**Already on 0.2.0?** Right-click the tray icon, then **Check for updates**. **On 0.1.x?** Quit it from the tray, unzip 0.3.0 over the old folder (or anywhere), and start it: your settings are kept. From 0.2.0 on, right-click the tray icon, then **Check for updates** installs new versions for you.
+**Already on 0.2.0 or 0.3.0?** Right-click the tray icon, then **Check for updates**. **On 0.1.x?** Quit it from the tray, unzip 0.3.1 over the old folder (or anywhere), and start it: your settings are kept. From 0.2.0 on, right-click the tray icon, then **Check for updates** installs new versions for you.
 
-1. Download **`EsteefCap-0.3.0-portable.zip`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases) (143 MB).
+1. Download **`EsteefCap-0.3.1-portable.zip`** from the [Releases page](https://github.com/Esteef-Ai/EsteefCap/releases) (143 MB).
 2. Unzip it anywhere, for example to your Desktop. You get an `EsteefCap` folder: **keep it together**, because `EsteefCap.exe` needs the `ffmpeg` folder beside it. Double-click `EsteefCap.exe`.
 3. Windows may say *"Windows protected your PC"* because the exe isn't signed yet. Click **More info**, then **Run anyway**.
 4. EsteefCap sits in the **system tray** (the icons by the clock; you may need to click the `^` arrow). The first start opens the settings window.
 
 ## Set it up (2 minutes)
 
-- **Audio tab:** check the microphone. *Automatic* picks the mic of the headset your sound plays on. If that's wrong, pick yours from the list.
+- **Audio tab:** choose *Game sound only* or *Game + Discord chat*. To put your own voice in clips, enter your **Discord push-to-talk key** (click the box, press the key or mouse button) and check the microphone. EsteefCap never records an open mic: without a push-to-talk key your voice is never recorded.
 - **Capture tab:** games that run **full screen** are picked up by themselves. If your game runs **in a window**, start it, choose it from the running programs and click **Add**.
 - Click **Save**, then close the window when you're done (it stays open so you can change more).
 
@@ -32,18 +32,24 @@ Thanks for testing. This is an early build (0.3.0): it works on the developer's 
 | **Ctrl+F11** | Last 5 minutes |
 | **Ctrl+F12** (extend) | Within 30 s after a save: makes that clip 15 s longer backwards (press more for more) |
 | **Ctrl+F8** (bookmark) | Marks the moment; save it later from *Clips and moments* |
-| **Ctrl+Shift+F10** (Discord audio) | Last 60 s of your Discord voice call only (friends, bots, soundboards; never your mic or the game), as .m4a or .mp3 (Hotkeys tab) |
+| **Ctrl+Shift+F10** (Discord audio) | Last 60 s of your Discord voice call only (friends, bots, soundboards, plus you while push-to-talk was held; never the game), as .m4a or .mp3 (Hotkeys tab) |
 | **Ctrl+F7** (record from now) | Starts recording the window in front; press again to stop and save. Red dot on the tray icon meanwhile |
 | *(no key yet)* clip and share | Set one under *Hotkeys* to save and post to Discord in one press |
 
 You can change all of these in the settings. Sounds: **tick** = key counted, **chime** (and a voice saying the length) = saved, **two rising notes** = bookmarked, **three rising notes** = posted to Discord, **three beeps** = buffer limit, **low tone** = could not save. If you ask for more than has been recorded so far, the voice says "only N seconds".
 
+## New in 0.3.1
+
+- **No open mic, ever.** Your mic is recorded only while your **Discord push-to-talk key** is held (Audio tab), so clips hold what your friends heard. No key set = your voice is never recorded. Upgrading turns any open-mic recording off.
+- **Game sound only** or **Game + Discord chat** for game clips (Audio tab).
+- The settings window stays open after **Save**.
+
 ## New in 0.3.0
 
 - **H.265 by default** when your graphics card can encode it and Windows can play it: about 30-40% smaller files for the same picture. *Capture* tab says what's in use and why. If it says Windows can't play H.265 yet, install **HEVC Video Extensions** from the Microsoft Store. Discord posts and vertical copies are still H.264.
-- **Discord audio keys** (Ctrl+Shift+F10) and the voice command **"Cap, audio clip"**: clips of your friends in a Discord call. Only the voice chat, never your mic or the game, in a `Discord` folder. **Export audio** in *Clips and moments* saves the sound of any clip (separate tracks or one mixed MP3).
+- **Discord audio keys** (Ctrl+Shift+F10) and the voice command **"Cap, audio clip"**: clips of your friends in a Discord call. The voice chat (plus you while push-to-talk was held), never the game, in a `Discord` folder. **Export audio** in *Clips and moments* saves the sound of any clip (separate tracks or one mixed MP3).
 - **Keep Discord voice chat when no game is running** (*Audio* tab, off by default) so a Discord audio key can save your friends without a game open.
-- **Record from now** (Ctrl+F7): the window in front, or the whole screen when you're on the desktop, until you press it again. The game you're playing is recorded as usual without the mouse pointer. Other windows and the desktop show the pointer and get **all audio**: everything you hear on track 1, voice chat and mic on their own tracks. Starting sound: two low notes going up; stopping: the usual chime.
+- **Record from now** (Ctrl+F7): the window in front, or the whole screen when you're on the desktop, until you press it again. The game you're playing is recorded as usual without the mouse pointer. Other windows and the desktop show the pointer and get **all audio**: everything you hear on track 1, Discord chat and your push-to-talk mic on their own tracks. Starting sound: two low notes going up; stopping: the usual chime.
 - The app's windows have a new mark: a monitor with Philibert on the screen and a record button.
 
 ## New in 0.2.0
@@ -59,7 +65,7 @@ Clips are saved to **Videos\EsteefCap\\<game name>**. Right-click the tray icon,
 
 1. Play for a few minutes, then press each key at least once. Try the bookmark key and a voice command too.
 2. Watch the clips: is the sound in sync with the picture, is the length right, is the picture sharp?
-3. Open a clip in an editor (or VLC: *Audio → Audio Track*): there should be separate tracks for **Game**, **Voice chat** (Discord) and **Microphone**.
+3. Open a clip in an editor (or VLC: *Audio → Audio Track*): with *Game + Discord chat* there should be tracks for **Game**, **Discord chat** and (with a push-to-talk key) **You (push-to-talk)**, silent except while you held the key. With *Game sound only*, just the game.
 4. Note your game's FPS with EsteefCap running and without.
 5. In *Clips and moments*: trim a clip, make one vertical, share one to a test Discord channel.
 
@@ -81,7 +87,7 @@ Other things under **right-click tray icon, then Logs**:
 | Open log folder | `%APPDATA%\EsteefCap` (log, older log, settings) |
 | Open buffer folder | The rolling recording (deleted and refilled all the time) |
 
-## Known limits in 0.3.0
+## Known limits in 0.3.1
 
 - Record from now: if a game restarts its capture during a recording (window resized, or it crashed and came back), only the part after that is saved. A window that is resized keeps its first size (scaled to fit).
 - Recording another window while a game is also running records that window's picture, but not its sound (the game keeps its track).
@@ -89,7 +95,7 @@ Other things under **right-click tray icon, then Logs**:
 - AMD, Intel and the Windows (Media Foundation) encoder are untested on real AMD/Intel cards.
 - Voice commands are English only and need the Windows English speech recogniser (most English Windows installs have it; the *Voice* tab says if it's missing).
 - Discord previews only the first audio track, so shared clips have all audio mixed into one.
-- If a game is **minimized**, the video pauses (voice chat and mic keep recording).
+- If a game is **minimized**, the video pauses (Discord chat and your push-to-talk mic keep recording).
 - The microphone track can start a few hundredths of a second into a clip.
 - Saving settings restarts recording, which clears the buffer.
 - An FPS counter or other in-game overlay that the *game itself* draws (RTSS, Steam's counter) appears in clips.

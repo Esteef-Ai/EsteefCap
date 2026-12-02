@@ -53,7 +53,7 @@ public static class SelfTest
                 BufferFolder = Path.Combine(dir, "buffer"), ClipFolder = Path.Combine(dir, "clips"),
                 CaptureMode = "pinned", PinnedExe = Arg(args, "--exe", "SyncTarget.exe"),
                 BufferSeconds = int.Parse(Arg(args, "--buffer", "120")), TapIncrementSeconds = int.Parse(Arg(args, "--inc", "5")),
-                VoiceTrack = false, MicTrack = args.Contains("--mic"), MicName = Arg(args, "--mic", ""),
+                VoiceApp = "", PttKey = "",
                 SpeakLength = false, Volume = 25, Encoder = Arg(args, "--encoder", "auto"),
                 TestVideoSkewPpm = double.Parse(Arg(args, "--skew-ppm", "0"), System.Globalization.CultureInfo.InvariantCulture),
                 TestLegacyVideoClock = args.Contains("--legacy-clock"),
@@ -177,7 +177,7 @@ public static class SelfTest
         {
             BufferFolder = Path.Combine(dir, "buffer"), ClipFolder = Path.Combine(dir, "clips"),
             CaptureMode = "pinned", PinnedExe = Arg(args, "--exe", "SyncTarget.exe"), BufferSeconds = 120,
-            VoiceTrack = false, MicTrack = args.Contains("--mic"), MicName = Arg(args, "--mic", ""),
+            VoiceApp = "", PttKey = "",
             SpeakLength = false, Volume = 20, HighlightSuggestions = true, VoiceClipSeconds = 10,
             DiscordWebhook = $"http://127.0.0.1:{port}/hook/", DiscordMaxMB = 3, DiscordMessage = "{game} ({seconds} s)",
         };
@@ -286,8 +286,10 @@ public static class SelfTest
             BufferFolder = Path.Combine(dir, "buffer"), ClipFolder = Path.Combine(dir, "clips"),
             CaptureMode = "pinned", PinnedExe = Arg(args, "--exe", "SyncTarget.exe"), BufferSeconds = 20,
             // The "voice chat app" is SyncTarget itself here, so the Discord audio key has something loud to record.
-            VoiceTrack = true, VoiceApp = Arg(args, "--exe", "SyncTarget.exe"), MicTrack = false, SpeakLength = false, Volume = 20, HighlightSuggestions = false,
+            VoiceTrack = true, VoiceApp = Arg(args, "--exe", "SyncTarget.exe"), SpeakLength = false, Volume = 20, HighlightSuggestions = false,
             KeepAudioWithoutGame = false, AudioFormat = "tracks",
+            // Scroll Lock is never held during the test: the mic track must stay silent (no open mic, ever).
+            PttKey = "Scroll", ClipAudio = "game+discord",
         };
         using var e = new Engine(s);
         var sw = Stopwatch.StartNew();
@@ -297,10 +299,10 @@ public static class SelfTest
         await Task.Delay(25000);
         string ff = e.Ffmpeg;
         string Desc(string p) { var i = ClipTools.Probe(ff, p); return $"{Path.GetFileName(p)}: {i.Seconds:F1} s, {i.Width}x{i.Height}, {i.AudioTracks} audio [{string.Join(", ", i.TrackNames)}]"; }
-        double MaxDb(string p)
+        double MaxDb(string p, int track = 0)
         {
             var psi = new ProcessStartInfo(ff) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
-            foreach (var x in new[] { "-hide_banner", "-i", p, "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-" }) psi.ArgumentList.Add(x);
+            foreach (var x in new[] { "-hide_banner", "-i", p, "-map", $"0:a:{track}", "-af", "volumedetect", "-f", "null", "-" }) psi.ArgumentList.Add(x);
             using var pr = Process.Start(psi)!; string err = pr.StandardError.ReadToEnd(); pr.WaitForExit();
             var m = System.Text.RegularExpressions.Regex.Match(err, @"max_volume: (-?[\d.]+) dB");
             return m.Success ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : -999;
@@ -320,8 +322,16 @@ public static class SelfTest
         var c = await e.SaveAsync(Clock.Now, 10);
         var x1 = ClipTools.ExportAudio(ff, c.Path, false);
         var x2 = ClipTools.ExportAudio(ff, c.Path, true);
-        Check(x1.ok && ClipTools.Probe(ff, x1.path) is { Width: 0, AudioTracks: 2 } xi && xi.TrackNames[0] == "Game" && xi.TrackNames[1] == "Voice chat", "export tracks: " + (x1.ok ? Desc(x1.path) : x1.msg));
+        Check(x1.ok && ClipTools.Probe(ff, x1.path) is { Width: 0, AudioTracks: 3 } xi && xi.TrackNames[0] == "Game" && xi.TrackNames[1] == "Discord chat", "export tracks: " + (x1.ok ? Desc(x1.path) : x1.msg));
         Check(x2.ok && x2.path.EndsWith(".mp3") && ClipTools.Probe(ff, x2.path).AudioTracks == 1, "export mixed: " + (x2.ok ? Desc(x2.path) : x2.msg));
+        // 2b. no open mic: push-to-talk not held, so track 3 is silence; "Game sound only" keeps just the game.
+        var ci = ClipTools.Probe(ff, c.Path);
+        double micDb = ci.AudioTracks == 3 ? MaxDb(c.Path, 2) : 0;
+        Check(ci.AudioTracks == 3 && ci.TrackNames[2] == "You (push-to-talk)" && micDb < -80, $"mic only with push-to-talk held: track 3 max {micDb:F1} dB ({Desc(c.Path)})");
+        s.ClipAudio = "game";
+        var g = await e.SaveAsync(Clock.Now, 10);
+        s.ClipAudio = "game+discord";
+        Check(g.Ok && ClipTools.Probe(ff, g.Path) is { AudioTracks: 1 } gi && gi.TrackNames[0] == "Game" && MaxDb(g.Path) > -45, "game sound only: " + (g.Ok ? Desc(g.Path) : g.Message));
 
         // 3. forward recording of the game in the buffer, longer than the 20 s buffer
         var target = Native.Windows().Where(w => string.Equals(w.Exe, s.PinnedExe, StringComparison.OrdinalIgnoreCase)).OrderByDescending(w => w.Width * w.Height).First();
@@ -343,7 +353,7 @@ public static class SelfTest
         e.RecordToggle(null);
         await done.WaitAsync(TimeSpan.FromSeconds(60));
         var wi = last?.Ok == true ? ClipTools.Probe(ff, last.Path) : null;
-        Check(wi != null && Math.Abs(wi.Seconds - 15) < 2 && wi.TrackNames.FirstOrDefault() == "Everything you hear" && wi.AudioTracks == 2, "window forward recording, all audio: " + (wi != null ? Desc(last!.Path) : last?.Message));
+        Check(wi != null && Math.Abs(wi.Seconds - 15) < 2 && wi.TrackNames.FirstOrDefault() == "Everything you hear" && wi.AudioTracks == 3, "window forward recording, all audio: " + (wi != null ? Desc(last!.Path) : last?.Message));
         say($"      measure: {last?.Path}");
 
         // 5. a still window: one of our own (never someone else's app: it could show their documents)
@@ -372,7 +382,7 @@ public static class SelfTest
         if (last is { Ok: true })
         {
             var di = ClipTools.Probe(ff, last.Path);
-            Check(Math.Abs(di.Seconds - 4) < 1.5 && di.Width >= 640 && di.TrackNames.FirstOrDefault() == "Everything you hear" && di.AudioTracks == 2,
+            Check(Math.Abs(di.Seconds - 4) < 1.5 && di.Width >= 640 && di.TrackNames.FirstOrDefault() == "Everything you hear" && di.AudioTracks == 3,
                   $"whole screen: {di.Seconds:F1} s, {di.Width}x{di.Height}, [{string.Join(", ", di.TrackNames)}] (file deleted)");
             try { File.Delete(last.Path); } catch { }
         }

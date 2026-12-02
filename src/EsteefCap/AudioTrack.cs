@@ -28,8 +28,12 @@ public sealed class AudioTrack : IDisposable
     public string Name { get; }
     public string PipeName { get; }
     public string SourceLabel { get; private set; } = "none";
-    /// <summary>Loudest sample since the source started (0..1). Used to warn about a silent mic.</summary>
+    /// <summary>Loudest sample since the source started (0..1), before the gate. Used to warn about a silent mic.</summary>
     public float Peak { get; private set; }
+    /// <summary>When set, the track records sound only while this says true (the mic: only while push-to-talk is held);
+    /// the rest is silence. Opens and closes with a 5 ms fade so there's no click.</summary>
+    public Func<bool>? Gate { get; set; }
+    float _gain = 1f;
 
     readonly float[] _ring = new float[RingFrames * Ch];
     readonly object _gate = new();
@@ -108,10 +112,25 @@ public sealed class AudioTrack : IDisposable
             bool silent = (flags & AudioClientBufferFlags.Silent) != 0;
             var src = MemoryMarshal.Cast<byte, float>(buf);
             if (!silent) { float pk = Peak; foreach (var v in src) { float a = Math.Abs(v); if (a > pk) pk = a; } Peak = pk; }
+            float target = 1f;
+            if (Gate != null) { bool open; try { open = Gate(); } catch { open = false; } target = open ? 1f : 0f; }
+            if (target == 0f && _gain == 0f) silent = true;      // gate shut: nothing of this packet is kept
+            const float step = 1f / (Rate / 200);                 // 5 ms fade
+            float[]? gated = null;
+            if (!silent && Gate != null)
+            {
+                gated = new float[frames * Ch];
+                for (int f = 0; f < frames; f++)
+                {
+                    _gain = _gain < target ? Math.Min(target, _gain + step) : Math.Max(target, _gain - step);
+                    for (int c = 0; c < Ch; c++) gated[f * Ch + c] = src[f * Ch + c] * _gain;
+                }
+            }
+            ReadOnlySpan<float> data = gated != null ? gated : src;
             for (int f = 0; f < frames; f++)
             {
                 long p = ((idx + f) % RingFrames) * Ch;
-                for (int c = 0; c < Ch; c++) _ring[p + c] = silent ? 0f : src[f * Ch + c];
+                for (int c = 0; c < Ch; c++) _ring[p + c] = silent ? 0f : data[f * Ch + c];
             }
             // Loudness per 100 ms, stamped on the track's own timeline (seconds since T0), for highlight detection.
             if (Level != null)
@@ -119,7 +138,7 @@ public sealed class AudioTrack : IDisposable
                 for (int f = 0; f < frames; f++)
                 {
                     double v = 0;
-                    if (!silent) for (int c = 0; c < Ch; c++) { double x = src[f * Ch + c]; v += x * x; }
+                    if (!silent) for (int c = 0; c < Ch; c++) { double x = data[f * Ch + c]; v += x * x; }
                     _levelSum += v / Ch; _levelN++;
                     if (_levelN >= Rate / 10)
                     {

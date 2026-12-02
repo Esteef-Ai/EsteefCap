@@ -88,3 +88,48 @@ public sealed class HotkeyManager : IDisposable
         return string.Join("+", s);
     }
 }
+
+/// <summary>
+/// The player's Discord push-to-talk key, read with GetAsyncKeyState: it only looks at whether the key is down,
+/// so Discord still gets every press (RegisterHotKey would swallow it). Keys like "V", "Ctrl+B", or mouse buttons
+/// "Mouse 4", "Mouse 5", "Middle mouse".
+/// </summary>
+public sealed class PushToTalk
+{
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    const int VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
+    readonly int _vk;
+    readonly uint _mods;
+
+    PushToTalk(int vk, uint mods) { _vk = vk; _mods = mods; }
+
+    public static readonly string[] MouseNames = { "Middle mouse", "Mouse 4", "Mouse 5" };
+
+    /// <summary>Null when the text is empty or not a key.</summary>
+    public static PushToTalk? Parse(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        switch (key.Trim().ToLowerInvariant())
+        {
+            case "middle mouse": return new PushToTalk(0x04, 0);
+            case "mouse 4": return new PushToTalk(0x05, 0);
+            case "mouse 5": return new PushToTalk(0x06, 0);
+        }
+        return HotkeyManager.TryParse(key, out uint mods, out uint vk) ? new PushToTalk((int)vk, mods) : null;
+    }
+
+    static bool Down(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    public bool IsDown
+    {
+        get
+        {
+            if (!Down(_vk)) return false;
+            if ((_mods & 2) != 0 && !Down(VK_CONTROL)) return false;
+            if ((_mods & 1) != 0 && !Down(VK_MENU)) return false;
+            if ((_mods & 4) != 0 && !Down(VK_SHIFT)) return false;
+            if ((_mods & 8) != 0 && !Down(VK_LWIN) && !Down(VK_RWIN)) return false;
+            return true;
+        }
+    }
+}

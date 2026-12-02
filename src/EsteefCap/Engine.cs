@@ -82,13 +82,15 @@ public sealed class Engine : IDisposable
         if (ff != null) { Log.Write("ffmpeg problem: " + ff); Notice?.Invoke("EsteefCap can't record", ff); }
 
         if (S.GameTrack) _tracks.Add(_gameTrack = new AudioTrack("game"));
-        if (S.VoiceTrack) _tracks.Add(_voiceTrack = new AudioTrack("voice"));
-        AudioTrack? mic = null, mix = null;
-        if (S.MicTrack) _tracks.Add(_micTrack = mic = new AudioTrack("mic"));
-        if (S.MixTrack) _tracks.Add(mix = new AudioTrack("mix"));
+        // The voice chat is always buffered (the Discord audio keys need it); ClipAudio decides whether game clips get it.
+        if (!string.IsNullOrWhiteSpace(S.VoiceApp)) _tracks.Add(_voiceTrack = new AudioTrack("voice"));
+        // Never an open mic: the mic is recorded only while the Discord push-to-talk key is held (what Discord sent).
+        AudioTrack? mic = null;
+        var ptt = PushToTalk.Parse(S.PttKey);
+        if (ptt != null) _tracks.Add(_micTrack = mic = new AudioTrack("mic") { Gate = () => ptt.IsDown });
         foreach (var t in _tracks) t.Start();
         if (mic != null) _ = mic.SetMicAsync(S.MicName);
-        if (mix != null) _ = mix.SetSystemMixAsync();
+        Log.Write($"audio: clips hold {S.ClipAudio}; your mic {(ptt != null ? $"only while {S.PttKey} is held" : "never (no push-to-talk key)")}");
         if (_tracks.Count > 0)
             _audioRec = new ChunkRecorder(_ffmpeg, ChunkRecorder.AudioArgs(_tracks), "a", 0, S.BufferFolder, _index, "audio");
 
@@ -274,7 +276,7 @@ public sealed class Engine : IDisposable
 
     static string TrackTitle(string name) => name switch
     {
-        "game" => "Game", "voice" => "Voice chat", "mic" => "Microphone", "mix" => "Everything", _ => name,
+        "game" => "Game", "voice" => "Discord chat", "mic" => "You (push-to-talk)", "mix" => "Everything", _ => name,
     };
 
     public static string GameName(WindowInfo w)
@@ -303,7 +305,15 @@ public sealed class Engine : IDisposable
         string game = name ?? replacing?.Game ?? GameForClip;
         if (!forward) seconds = Math.Min(seconds, S.BufferSeconds);   // a forward recording held its chunks: any length
         string path = ClipPath(game, seconds);
-        var r = await (saver ?? _saver).SaveAsync(end, seconds, path, S.BufferFolder, TrackNames(gameTrackTitle));
+        // Game clips follow ClipAudio; a window / desktop recording (its own sound on track 1) keeps all audio.
+        var names = TrackNames(gameTrackTitle);
+        List<int>? streams = null;
+        if (gameTrackTitle == null && S.ClipAudio == "game" && _gameTrack != null && _audioRec != null)
+        {
+            int g = _tracks.IndexOf(_gameTrack);
+            streams = new List<int> { g }; names = new List<string> { names[g] };
+        }
+        var r = await (saver ?? _saver).SaveAsync(end, seconds, path, S.BufferFolder, names, streams);
         if (r.Ok)
         {
             // Name the file by what it holds (less than asked when the game just started or the buffer is shorter).
@@ -335,8 +345,8 @@ public sealed class Engine : IDisposable
 
     // ---------------- audio only ----------------
 
-    /// <summary>Discord audio key: the last N seconds of the voice chat track only (friends, bots: whatever the voice
-    /// chat app plays). Never the mic or the game, so it's one track that plays anywhere.</summary>
+    /// <summary>Discord audio key: the last N seconds of the Discord call: the voice chat track (friends, bots: whatever the
+    /// voice chat app plays), mixed with your push-to-talk mic when a key is set. Never an open mic, never the game.</summary>
     public void AudioPressed(int seconds) { Sounds.Tick(); _ = SaveAudioAsync(Clock.Now, seconds); }
 
     public async Task<ClipResult> SaveAudioAsync(double end, double seconds)
@@ -357,7 +367,9 @@ public sealed class Engine : IDisposable
         string path = Path.Combine(folder, $"{name}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}_{asked}s_audio{ext}");
         var names = TrackNames();
         names[k] = $"{name} voice chat";
-        var r = await _saver.SaveAudioAsync(end, seconds, path, S.BufferFolder, names, mp3, only: k);
+        var only = new List<int> { k };
+        if (_micTrack != null) only.Add(_tracks.IndexOf(_micTrack));      // you, only while push-to-talk was held
+        var r = await _saver.SaveAudioAsync(end, seconds, path, S.BufferFolder, names, mp3, only: only);
         bool mixed = mp3;
         if (r.Ok)
         {

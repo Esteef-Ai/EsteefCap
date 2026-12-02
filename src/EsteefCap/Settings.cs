@@ -30,8 +30,9 @@ public sealed class AppSettings
     public bool AutoDetectFullscreen { get; set; } = true;       // a window covering its whole monitor counts as a game
     public int Fps { get; set; } = 60;
     public string Encoder { get; set; } = "auto";                 // auto | h264_nvenc | hevc_nvenc | av1_nvenc | h264_amf | ... (see Encoders)
-    /// <summary>Bumped when a saved default must change (3: 0.1's saved "h264_nvenc" default becomes "auto", i.e. H.265 where possible).</summary>
-    public int SettingsVersion { get; set; } = 3;
+    /// <summary>Bumped when a saved default must change (3: 0.1's saved "h264_nvenc" default becomes "auto", i.e. H.265 where possible;
+    /// 4: no open mic: the mic only with a push-to-talk key, ClipAudio replaces the voice chat checkbox).</summary>
+    public int SettingsVersion { get; set; } = 4;
     public int BitrateMbps { get; set; } = 40;
     public List<GameProfile> GameProfiles { get; set; } = new();  // per-game quality / never record
     public string FfmpegPath { get; set; } = "";                  // empty = ffmpeg\ffmpeg.exe next to the app, then PATH
@@ -46,9 +47,15 @@ public sealed class AppSettings
     public bool GameTrack { get; set; } = true;
     public bool VoiceTrack { get; set; } = true;
     public string VoiceApp { get; set; } = "Discord.exe";
-    public bool MicTrack { get; set; } = true;
+    public bool MicTrack { get; set; } = true;                   // unused since 0.3.1: the mic is recorded only with PttKey
+    /// <summary>What game clips hold: "game" = game sound only, "game+discord" = game on track 1, Discord on track 2
+    /// (and you on track 3 while push-to-talk is held). The voice chat is always buffered for the Discord audio keys.</summary>
+    public string ClipAudio { get; set; } = "game+discord";
+    /// <summary>The player's Discord push-to-talk key ("V", "Mouse 4", ...). Empty = their own voice is never recorded.
+    /// Never an open mic: the mic only reaches a clip while this key is held, i.e. what Discord sent.</summary>
+    public string PttKey { get; set; } = "";
     public string MicName { get; set; } = "";                     // empty = Windows default mic
-    public bool MixTrack { get; set; } = false;
+    public bool MixTrack { get; set; } = false;                  // unused since 0.3.1 (the full mix holds the voice chat)
 
     // Hotkeys
     public List<FixedKey> FixedKeys { get; set; } = new()
@@ -117,6 +124,13 @@ public sealed class AppSettings
                 {
                     if (s.Encoder == "h264_nvenc") { s.Encoder = "auto"; Log.Write("settings: encoder h264_nvenc (0.1's default) is now automatic"); }
                     s.SettingsVersion = 3;
+                }
+                if (s.SettingsVersion < 4)                            // written before 0.3.1
+                {
+                    s.ClipAudio = s.VoiceTrack ? "game+discord" : "game";
+                    s.VoiceTrack = true; s.MixTrack = false;
+                    s.SettingsVersion = 4;
+                    Log.Write($"settings: no open mic any more (only with a push-to-talk key); clips hold {s.ClipAudio}");
                 }
                 return s;
             }
