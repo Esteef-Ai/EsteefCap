@@ -26,6 +26,9 @@ public partial class App : System.Windows.Application
     Forms.ToolStripMenuItem? _updateItem;
     UpdateInfo? _update;
     System.Threading.Timer? _updateTimer;
+    LauncherBeacon? _beacon;
+    /// <summary>The Boof Launcher; ?esteefcap=1 tells it to look for EsteefCap on this PC from now on.</summary>
+    const string BoofLauncherUrl = "https://netvault.tail1801f7.ts.net:8443/launcher?esteefcap=1";
     public Engine? Engine => _engine;
     public AppSettings Settings { get; private set; } = new();
     public List<string> HotkeyProblems { get; } = new();
@@ -59,6 +62,7 @@ public partial class App : System.Windows.Application
         int fv = args.IndexOf("--fake-version");
         if (fv >= 0 && fv + 1 < args.Count) Updater.FakeCurrent = Version.Parse(args[fv + 1]);
         BuildTray();
+        _beacon = LauncherBeacon.Start(typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0");
         StartEngine();
         ApplyStartWithWindows();
         if (firstRun) OpenSettings();
@@ -144,11 +148,18 @@ public partial class App : System.Windows.Application
         menu.Items.Add(new Forms.ToolStripMenuItem($"EsteefCap {ver?.Major}.{ver?.Minor}.{ver?.Build} by Esteef.Ai") { Enabled = false });
         _updateItem = new Forms.ToolStripMenuItem("Check for updates", null, async (_, _) => await UpdateClicked());
         menu.Items.Add(_updateItem);
+        menu.Items.Add("Open the Boof Launcher", null, (_, _) => OpenUrl(BoofLauncherUrl));
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit EsteefCap", null, (_, _) => Quit());
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => OpenLibrary();
         _tray.BalloonTipClicked += async (_, _) => { if (_update != null) await UpdateClicked(); };
+    }
+
+    static void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception ex) { Log.Write($"open {url}: {ex.Message}"); }
     }
 
     void UpdateStatus(string s)
@@ -291,6 +302,7 @@ public partial class App : System.Windows.Application
         _updateTimer?.Dispose();
         _hotkeys?.Dispose();
         _engine?.Dispose();
+        _beacon?.Dispose();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
         Shutdown();
     }
@@ -298,6 +310,7 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         try { _engine?.Dispose(); } catch { }
+        try { _beacon?.Dispose(); } catch { }
         base.OnExit(e);
     }
 
