@@ -22,6 +22,11 @@ public partial class App : System.Windows.Application
     Forms.NotifyIcon? _tray;
     Forms.ToolStripMenuItem? _statusItem, _pauseItem;
     SettingsWindow? _settingsWindow;
+    LibraryWindow? _library;
+    Forms.ToolStripMenuItem? _updateItem;
+    UpdateInfo? _update;
+    System.Threading.Timer? _updateTimer;
+    public Engine? Engine => _engine;
     public AppSettings Settings { get; private set; } = new();
     public List<string> HotkeyProblems { get; } = new();
 
@@ -35,6 +40,8 @@ public partial class App : System.Windows.Application
         if (args.Contains("--selftest")) { _ = SelfTest.RunAsync(args); return; }
         int si = args.IndexOf("--screenshot");
         if (si >= 0 && si + 1 < args.Count) { Settings = AppSettings.Load(); SettingsWindow.RenderTabs(this, Settings, args[si + 1]); Shutdown(); return; }
+        int li = args.IndexOf("--screenshot-library");
+        if (li >= 0 && li + 1 < args.Count) { Settings = AppSettings.Load(); _ = LibraryWindow.RenderAsync(this, args[li + 1]); return; }
 
         _single = new Mutex(true, "EsteefCap.SingleInstance", out bool first);
         if (!first)
@@ -46,9 +53,14 @@ public partial class App : System.Windows.Application
         Settings = AppSettings.Load();
         bool firstRun = !File.Exists(Path.Combine(AppSettings.DataFolder, "settings.json"));
         if (firstRun) Settings.Save();
+        int fv = args.IndexOf("--fake-version");
+        if (fv >= 0 && fv + 1 < args.Count) Updater.FakeCurrent = Version.Parse(args[fv + 1]);
         BuildTray();
         StartEngine();
+        ApplyStartWithWindows();
         if (firstRun) OpenSettings();
+        // Look for a new test build a minute after start, then every 6 hours.
+        _updateTimer = new System.Threading.Timer(_ => _ = CheckUpdateAsync(false), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(6));
     }
 
     public void StartEngine()
@@ -60,6 +72,8 @@ public partial class App : System.Windows.Application
             if (!r.Ok && _tray != null) _tray.ShowBalloonTip(3000, "EsteefCap", $"Could not save the clip: {r.Message}", Forms.ToolTipIcon.Warning);
         });
         _engine.Notice += (title, text) => Dispatcher.BeginInvoke(() => _tray?.ShowBalloonTip(10000, title, text, Forms.ToolTipIcon.Warning));
+        _engine.ShareFinished += (ok, msg) => Dispatcher.BeginInvoke(() =>
+            _tray?.ShowBalloonTip(ok ? 3000 : 8000, "EsteefCap", ok ? "Posted to Discord." : $"Discord share failed: {msg}", ok ? Forms.ToolTipIcon.Info : Forms.ToolTipIcon.Warning));
         _engine.Start();
         RegisterHotkeys();
         Sounds.Started();
@@ -71,6 +85,7 @@ public partial class App : System.Windows.Application
         _engine?.Dispose();
         Settings = s; Settings.Save();
         StartEngine();
+        ApplyStartWithWindows();
     }
 
     public void SuspendHotkeys() => _hotkeys?.Clear();
@@ -91,6 +106,8 @@ public partial class App : System.Windows.Application
         foreach (var f in Settings.FixedKeys.Where(f => f.Seconds > 0)) Reg(f.Key, () => e.FixedPressed(f.Seconds), $"Save {f.Seconds} s");
         Reg(Settings.TapKey, e.TapPressed, "Tap");
         Reg(Settings.ExtendKey, e.ExtendPressed, "Extend");
+        Reg(Settings.BookmarkKey, e.BookmarkPressed, "Bookmark");
+        Reg(Settings.ShareKey, e.SharePressed, "Clip and share");
         if (HotkeyProblems.Count > 0 && _tray != null)
             _tray.ShowBalloonTip(5000, "EsteefCap: hotkey problem", string.Join("\n", HotkeyProblems), Forms.ToolTipIcon.Warning);
     }
@@ -102,6 +119,7 @@ public partial class App : System.Windows.Application
         _statusItem = new Forms.ToolStripMenuItem("Starting") { Enabled = false };
         menu.Items.Add(_statusItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add(new Forms.ToolStripMenuItem("Clips and moments…", null, (_, _) => OpenLibrary()) { Font = new Font(menu.Font, System.Drawing.FontStyle.Bold) });
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add("Open clips folder", null, (_, _) => OpenFolder(Settings.ClipFolder));
         _pauseItem = new Forms.ToolStripMenuItem("Pause recording", null, (_, _) => TogglePause());
@@ -115,10 +133,13 @@ public partial class App : System.Windows.Application
         menu.Items.Add(logs);
         var ver = typeof(App).Assembly.GetName().Version;
         menu.Items.Add(new Forms.ToolStripMenuItem($"EsteefCap {ver?.Major}.{ver?.Minor}.{ver?.Build} by Esteef.Ai") { Enabled = false });
+        _updateItem = new Forms.ToolStripMenuItem("Check for updates", null, async (_, _) => await UpdateClicked());
+        menu.Items.Add(_updateItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit EsteefCap", null, (_, _) => Quit());
         _tray.ContextMenuStrip = menu;
-        _tray.DoubleClick += (_, _) => OpenSettings();
+        _tray.DoubleClick += (_, _) => OpenLibrary();
+        _tray.BalloonTipClicked += async (_, _) => { if (_update != null) await UpdateClicked(); };
     }
 
     void UpdateStatus(string s)
@@ -148,8 +169,17 @@ public partial class App : System.Windows.Application
                 {
                     string p = Path.Combine(AppSettings.DataFolder, name);
                     if (!File.Exists(p)) continue;
-                    using var src = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     using var dst = z.CreateEntry(name).Open();
+                    if (name == "settings.json")
+                    {
+                        // The Discord webhook is a secret (anyone with it can post to that channel): never send it.
+                        var safe = Settings.Clone();
+                        if (!string.IsNullOrEmpty(safe.DiscordWebhook)) safe.DiscordWebhook = "(set, removed from this zip)";
+                        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(safe, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                        dst.Write(bytes);
+                        continue;
+                    }
+                    using var src = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     src.CopyTo(dst);
                 }
             }
@@ -172,6 +202,73 @@ public partial class App : System.Windows.Application
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
     }
 
+    public void OpenLibrary()
+    {
+        if (_library != null) { _library.Activate(); return; }
+        _library = new LibraryWindow(this);
+        _library.Closed += (_, _) => _library = null;
+        _library.Show();
+    }
+
+    void ApplyStartWithWindows()
+    {
+        try { if (WindowsStartup.IsOn() != Settings.StartWithWindows) WindowsStartup.Set(Settings.StartWithWindows); }
+        catch (Exception e) { Log.Write($"start with Windows: {e.Message}"); }
+    }
+
+    async Task CheckUpdateAsync(bool userAsked)
+    {
+        if (!userAsked && !Settings.CheckForUpdates) return;
+        try
+        {
+            var u = await Updater.CheckAsync();
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _update = u;
+                if (u == null)
+                {
+                    if (_updateItem != null) _updateItem.Text = "Check for updates";
+                    if (userAsked) _tray?.ShowBalloonTip(4000, "EsteefCap", "You have the newest version.", Forms.ToolTipIcon.Info);
+                    return;
+                }
+                if (_updateItem != null) _updateItem.Text = $"Install update {u.Version.ToString(3)}…";
+                Log.Write($"update: {u.Tag} available");
+                _tray?.ShowBalloonTip(10000, $"EsteefCap {u.Version.ToString(3)} is available",
+                    "Click here, or right-click the tray icon > Install update.", Forms.ToolTipIcon.Info);
+            });
+        }
+        catch (Exception e)
+        {
+            Log.Write($"update check failed: {e.Message}");
+            if (userAsked) await Dispatcher.InvokeAsync(() => _tray?.ShowBalloonTip(5000, "EsteefCap", "Could not check for updates: " + e.Message, Forms.ToolTipIcon.Warning));
+        }
+    }
+
+    async Task UpdateClicked()
+    {
+        if (_update == null) { await CheckUpdateAsync(true); if (_update == null) return; }
+        var u = _update;
+        var ok = System.Windows.MessageBox.Show(
+            $"Install EsteefCap {u.Version.ToString(3)} now?\n\nIt downloads {u.Bytes / 1e6:F0} MB, closes EsteefCap, replaces the files in\n{AppContext.BaseDirectory}\nand starts the new version. Your settings and clips are kept.\n\nWhat's new: {u.PageUrl}",
+            "EsteefCap update", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (ok != MessageBoxResult.OK) return;
+        try
+        {
+            _tray?.ShowBalloonTip(4000, "EsteefCap", $"Downloading {u.Version.ToString(3)}…", Forms.ToolTipIcon.Info);
+            if (_updateItem != null) { _updateItem.Enabled = false; _updateItem.Text = "Downloading update…"; }
+            var progress = new Progress<double>(p => { if (_updateItem != null) _updateItem.Text = $"Downloading update… {p:P0}"; });
+            string files = await Updater.DownloadAsync(u, progress);
+            Updater.InstallAndRestart(files);
+            Quit();
+        }
+        catch (Exception e)
+        {
+            Log.Write($"update failed: {e}");
+            if (_updateItem != null) { _updateItem.Enabled = true; _updateItem.Text = $"Install update {u.Version.ToString(3)}…"; }
+            System.Windows.MessageBox.Show("The update didn't work: " + e.Message + "\n\nYou can download it from GitHub instead: " + u.PageUrl, "EsteefCap");
+        }
+    }
+
     public void OpenSettings()
     {
         if (_settingsWindow != null) { _settingsWindow.Activate(); return; }
@@ -182,6 +279,7 @@ public partial class App : System.Windows.Application
 
     void Quit()
     {
+        _updateTimer?.Dispose();
         _hotkeys?.Dispose();
         _engine?.Dispose();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }

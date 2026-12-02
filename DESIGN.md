@@ -45,6 +45,16 @@ The fix puts everything on the wall clock:
 
 Verified by injecting 500 ppm of drift into the video clock for 12 minutes (`--selftest --soak 12 --skew-ppm 500`, against SyncTarget): the old anchor (`--legacy-clock`) drifted +99, +186, +285, +372 ms at 3/6/9/12 min; the fix stayed at +14, +13, +17, +11 ms.
 
+## 0.2.0: library, sharing, voice, more encoders (2026-12-02)
+- **Moments** (`Moments.cs`): a bookmark key, a voice "mark that", and **loud-moment suggestions**. Every audio track reports its level every 100 ms; `LoudDetector` keeps a slow baseline and fires when a track is 15 dB over it and above −35 dBFS for 0.6 s (30 s warm-up, 15 s cooldown). Mic and voice chat only, since game audio is loud by design. Moments live only while they're in the buffer; saving one takes N s before it and 5 s after (or up to now), and removes it from the list.
+- **Voice commands** (`Voice.cs`): System.Speech in-process, a fixed grammar (wake word + phrases, no dictation), fed 16 kHz mono from the mic track through an endless stream. SAPI treats a short read as the end of the stream, so the stream blocks until it can fill each read. A clip ends at the moment speech **began**, mapped onto the shared clock. Mic only, so voice chat can't trigger it.
+- **Discord** (`ClipTools.ShareToDiscordAsync`): webhook multipart upload. The clip is re-encoded with a bitrate computed from the length and the upload limit, all tracks mixed with `amix` (Discord plays only the first). A 413 retries once at 70 %. The webhook is never logged and is blanked in the logs zip.
+- **Library** (`LibraryWindow`): thumbnails cached in `%LOCALAPPDATA%\EsteefCap	humbs`; trim is a stream copy (cuts snap to keyframes, so up to 1 s); delete goes to the Recycle Bin; vertical is a 9:16 crop to 1080×1920 (left, centre, right).
+- **Encoders** (`Encoders.cs`): `auto` probes NVENC, AMF, QSV, Media Foundation, OpenH264 in that order with a one-frame test encode. NVENC takes GPU frames from `gfxcapture`; the others get them via `hwdownload,format=bgra`. Per-game profiles override FPS and bitrate or skip a game entirely.
+- **Updater** (`Updater.cs`): GitHub releases API every 6 h (and on demand from the tray), downloads the portable zip, and a small `install.cmd` waits for EsteefCap to exit, copies the files over and restarts it.
+
+Verified by `--features-test` (17/17 against SyncTarget, with a fake Discord server that refuses the first upload), `--voice-test` (11/11 phrases), `--updater-test` (0.1.0 → 0.1.2 into a scratch folder), and the regression self-test (sync +4.5/+5.8 ms, tap clip end +21 ms).
+
 ## How it works
 
 ```
@@ -145,9 +155,9 @@ Settings are stored in `%APPDATA%\EsteefCap\settings.json`.
 |---|---|---|
 | 0 — Spike (mostly done 2026-11-19) | Script-level proof: gfxcapture + NVENC writing 1 s chunks, process-loopback audio through pipes, a lossless concat save | A 60 s clip from a real game plays with audio in sync (drift < 1 frame over 10 min), and a save takes < 1 s |
 | 1 — MVP (built 2026-11-27, `src/EsteefCap`) | Tray app; fixed, tap and extend hotkeys; all sounds; separate audio tracks; follow-game window; settings window; per-game folders | Self-test passes: sync +4..+14 ms, tap clip ends within 34 ms of the first tap, extend replaces the clip, game switch and pruning work. Not yet used by the owner in a real session |
-| 2 — Library | Clip browser with thumbnails, quick trim, rename, delete to the Recycle Bin, open in Explorer | |
-| 3 — More hardware | AMD AMF, Intel QSV, controller hotkeys (XInput) | |
-| 4 — Extras | Highlight reel from several clips, optional auto-upload, replay markers | |
+| 2 — Library | Clip browser with thumbnails, quick trim, rename, delete to the Recycle Bin, open in Explorer | Built in 0.2.0, with bookmarks, suggestions, Discord, vertical |
+| 3 — More hardware | AMD AMF, Intel QSV, controller hotkeys (XInput) | Encoders built in 0.2.0, untested on AMD/Intel; controller keys open |
+| 4 — Extras | Highlight reel from several clips, optional auto-upload, replay markers | Voice commands and Discord sharing in 0.2.0 |
 
 ## Risks and open questions
 

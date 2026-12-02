@@ -19,10 +19,24 @@ public static class Sounds
     public static void Maxed() => Play((1320, 70), (0, 40), (1320, 70), (0, 40), (1320, 70));
     public static void Error() => Play((220, 350));
     public static void Started() => Play((660, 80), (0, 30), (990, 80));
+    public static void Mark() => Play((1175, 60), (0, 25), (1568, 90));
+    public static void Shared() => Play((880, 90), (0, 25), (1175, 90), (0, 25), (1568, 140));
+
+    /// <summary>Saved, but less than asked (the game had only just started, or the buffer is shorter): a lower chime and "only N seconds".</summary>
+    public static void SavedShort(double seconds)
+    {
+        Play((660, 110), (0, 30), (880, 160));
+        Say($"only {Spoken(seconds)} recorded");
+    }
 
     public static void SavedWithLength(double seconds)
     {
         Saved();
+        Say(Spoken(seconds));
+    }
+
+    static void Say(string text)
+    {
         if (!Speak) return;
         Task.Run(async () =>
         {
@@ -34,7 +48,7 @@ public static class Sounds
                     _tts ??= new SpeechSynthesizer();
                     _tts.Volume = Math.Clamp(Volume, 0, 100);
                     _tts.SpeakAsyncCancelAll();
-                    _tts.SpeakAsync(Spoken(seconds));
+                    _tts.SpeakAsync(text);
                 }
             }
             catch (Exception e) { Log.Write($"speech: {e.Message}"); }

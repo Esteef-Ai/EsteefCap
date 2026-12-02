@@ -36,14 +36,25 @@ public sealed class Engine : IDisposable
     Timer? _tick;
     DateTime _lastVoiceCheck, _lastVideoStart, _lastDriftLog;
     bool _paused;
-    string _ffmpeg = "ffmpeg";
+    string _ffmpeg = "ffmpeg", _encoder = "h264_nvenc";
+    string? _lastGame;                       // the game of the most recent video, for clips saved after it closed
+    VoiceListener? _voice;
+    readonly List<LoudDetector> _detectors = new();
+    public Moments Moments { get; } = new();
+    public string Ffmpeg => _ffmpeg;
+    public string Encoder => _encoder;
+    public double OldestBuffered => _index.Oldest;
+    public string VoiceStatus { get; private set; } = "off";
 
     public event Action<string>? StatusChanged;
     public event Action<ClipResult>? ClipFinished;
     /// <summary>Something the player should know about (shown as a tray notice): title, text.</summary>
     public event Action<string, string>? Notice;
+    /// <summary>A Discord share finished: ok, message.</summary>
+    public event Action<bool, string>? ShareFinished;
     public string Status { get; private set; } = "Starting";
     public string? CurrentGame => _target == null ? null : GameName(_target);
+    public string GameForClip => CurrentGame ?? _lastGame ?? "Clip";
 
     public Engine(AppSettings s)
     {
@@ -81,7 +92,50 @@ public sealed class Engine : IDisposable
         if (_tracks.Count > 0)
             _audioRec = new ChunkRecorder(_ffmpeg, ChunkRecorder.AudioArgs(_tracks), "a", 0, S.BufferFolder, _index, "audio");
 
+        _encoder = Encoders.Resolve(_ffmpeg, S.Encoder);
+        Log.Write($"encoder: {_encoder} ({Encoders.Describe(_encoder)})");
+        if (_encoder == "libopenh264")
+            Notice?.Invoke("EsteefCap: no hardware video encoder", "No NVIDIA, AMD or Intel encoder worked, so EsteefCap is using software encoding. It may lower your game's FPS; try 30 FPS and a lower quality in Settings > Capture.");
+
+        // Highlight suggestions: loud reactions on the mic and in voice chat.
+        if (S.HighlightSuggestions)
+            foreach (var (t, where) in new[] { (_micTrack, "on your mic"), (_voiceTrack, "in voice chat") })
+            {
+                if (t == null) continue;
+                var d = new LoudDetector(start => Moments.Add(start, GameForClip, "loud", $"Loud moment {where}"));
+                _detectors.Add(d);
+                t.Level += d.Feed;
+            }
+
+        if (S.VoiceCommands) _ = StartVoiceAsync();
+
         _tick = new Timer(_ => Tick(), null, 200, 1000);
+    }
+
+    async Task StartVoiceAsync()
+    {
+        string? why = VoiceListener.Unavailable();
+        if (why != null) { VoiceStatus = "unavailable: " + why; Log.Write("voice: " + why); Notice?.Invoke("EsteefCap: voice commands are off", why); return; }
+        try
+        {
+            _voice = new VoiceListener(S.WakeWord, S.VoiceClipSeconds, S.VoiceConfidence);
+            _voice.Command += OnVoice;
+            await _voice.StartMicAsync(S.MicName);
+            VoiceStatus = $"listening on {_voice.MicLabel}";
+        }
+        catch (Exception e) { VoiceStatus = "failed: " + e.Message; Log.Write($"voice: could not start ({e})"); }
+    }
+
+    internal void OnVoice(VoiceCommand c)
+    {
+        if (_disposed) return;
+        switch (c.Action)
+        {
+            case "clip": Sounds.Tick(); _ = SaveAsync(c.Start, c.Seconds); break;            // ends when you STARTED speaking
+            case "share": Sounds.Tick(); _ = SaveAndShareAsync(c.Start, c.Seconds); break;
+            case "extend": ExtendPressed(); break;
+            case "mark": AddBookmark(c.Start, "Voice bookmark"); break;
+        }
     }
 
     public bool Paused
@@ -102,7 +156,7 @@ public sealed class Engine : IDisposable
             if (DateTime.UtcNow - _lastDriftLog > TimeSpan.FromMinutes(10))
             {
                 _lastDriftLog = DateTime.UtcNow;
-                Log.Write($"clock: {Clock.Now / 3600:F2} h since start, wall clock minus performance counter {Clock.DriftMs:+0.0;-0.0} ms");
+                Log.Write($"clock: {Clock.Now / 3600:F2} h since start, wall clock minus performance counter {Clock.DriftMs:+0.0;-0.0;0.0} ms");
             }
 
             if (_voiceTrack != null && DateTime.UtcNow - _lastVoiceCheck > TimeSpan.FromSeconds(5))
@@ -161,19 +215,25 @@ public sealed class Engine : IDisposable
                                   .OrderByDescending(w => w.Width * w.Height).FirstOrDefault();
         var fg = Native.Describe(Native.GetForegroundWindow());
         if (fg == null || fg.Width < 320 || fg.Height < 200 || NotGames.Contains(fg.Exe)) return null;
+        if (Profile(fg.Exe)?.NeverRecord == true) return null;
         if (S.Games.Any(g => string.Equals(g, fg.Exe, StringComparison.OrdinalIgnoreCase))) return fg;
         if (S.AutoDetectFullscreen && Native.CoversMonitor(fg.Hwnd)) return fg;
         return null;
     }
+
+    GameProfile? Profile(string exe) => S.GameProfiles.FirstOrDefault(p => string.Equals(p.Exe, exe, StringComparison.OrdinalIgnoreCase));
 
     void SwitchTo(WindowInfo w)
     {
         _videoRec?.Dispose();
         _session++;
         _target = w;
+        _lastGame = GameName(w);
         _lastVideoStart = DateTime.UtcNow;
-        _videoRec = new ChunkRecorder(_ffmpeg, ChunkRecorder.VideoArgs(S, w.Hwnd), "v", _session, S.BufferFolder, _index,
-                                      $"video {w.Exe} {w.Width}x{w.Height}");
+        var prof = Profile(w.Exe);
+        int fps = prof?.Fps > 0 ? prof.Fps : S.Fps, mbps = prof?.BitrateMbps > 0 ? prof.BitrateMbps : S.BitrateMbps;
+        _videoRec = new ChunkRecorder(_ffmpeg, ChunkRecorder.VideoArgs(S, w.Hwnd, _encoder, fps, mbps), "v", _session, S.BufferFolder, _index,
+                                      $"video {w.Exe} {w.Width}x{w.Height} {_encoder} {fps}fps {mbps}Mbps");
         if (_gameTrack != null) _ = _gameTrack.SetProcessAsync(w.Pid, w.Exe);
         SetStatus($"Recording {GameName(w)}");
     }
@@ -219,7 +279,7 @@ public sealed class Engine : IDisposable
     /// <summary>Saves the last <paramref name="seconds"/> before <paramref name="end"/> (seconds on the shared clock).</summary>
     public async Task<ClipResult> SaveAsync(double end, double seconds, LastClip? replacing = null)
     {
-        string game = replacing?.Game ?? CurrentGame ?? "Clip";
+        string game = replacing?.Game ?? GameForClip;
         seconds = Math.Min(seconds, S.BufferSeconds);
         string path = ClipPath(game, seconds);
         var r = await _saver.SaveAsync(end, seconds, path, S.BufferFolder, _audioRec != null ? _tracks.Select(t => TrackTitle(t.Name)).ToList() : new List<string>());
@@ -227,7 +287,8 @@ public sealed class Engine : IDisposable
         {
             // Name the file by what it holds (less than asked when the game just started or the buffer is shorter).
             int got = (int)Math.Round(r.Seconds), asked = (int)Math.Round(seconds);
-            if (got < asked - 1)
+            bool shortClip = got < asked - 1;
+            if (shortClip)
             {
                 string renamed = r.Path.Replace($"_{asked}s.mp4", $"_{got}s.mp4");
                 try { File.Move(r.Path, renamed, true); r = r with { Path = renamed }; } catch { }
@@ -235,12 +296,48 @@ public sealed class Engine : IDisposable
             }
             if (replacing != null && replacing.Path != r.Path) { try { File.Delete(replacing.Path); } catch { } }
             _last = new LastClip { Path = r.Path, End = end, Seconds = seconds, SavedAt = DateTime.UtcNow, Game = game };
-            Sounds.SavedWithLength(seconds);
+            if (shortClip) Sounds.SavedShort(seconds); else Sounds.SavedWithLength(seconds);
             Log.Write($"saved {r.Path} ({r.Seconds:F1} s, asked {seconds} s)");
         }
         else { Sounds.Error(); Log.Write($"save failed: {r.Message}"); }
         ClipFinished?.Invoke(r);
         return r;
+    }
+
+    /// <summary>Bookmark key: remember this moment (no file yet). Save it later from the Clips window.</summary>
+    public void BookmarkPressed() => AddBookmark(Clock.Now, "Bookmark");
+
+    void AddBookmark(double at, string note)
+    {
+        Moments.Add(at, GameForClip, "bookmark", note);
+        Sounds.Mark();
+    }
+
+    /// <summary>Saves a moment: <paramref name="secondsBefore"/> before it and 5 s after (or up to now).</summary>
+    public async Task<ClipResult> SaveMomentAsync(Moment m, int secondsBefore)
+    {
+        double end = Math.Min(m.Time + 5, Clock.Now);
+        var r = await SaveAsync(end, secondsBefore + (end - m.Time));
+        if (r.Ok) Moments.Remove(m.Id);                          // saved moments leave the list
+        return r;
+    }
+
+    /// <summary>Share key / "clip and share": save the default length, then post it to Discord.</summary>
+    public void SharePressed() { Sounds.Tick(); _ = SaveAndShareAsync(Clock.Now, S.VoiceClipSeconds); }
+
+    async Task SaveAndShareAsync(double end, int seconds)
+    {
+        var r = await SaveAsync(end, seconds);
+        if (r.Ok) await ShareAsync(r.Path, GameForClip, r.Seconds);
+    }
+
+    public async Task<(bool ok, string msg)> ShareAsync(string path, string game, double seconds)
+    {
+        var (ok, msg) = await ClipTools.ShareToDiscordAsync(S, _ffmpeg, _encoder, path, game, seconds);
+        Log.Write(ok ? $"shared to Discord: {Path.GetFileName(path)}" : $"Discord share failed: {msg}");
+        if (ok) Sounds.Shared(); else Sounds.Error();
+        ShareFinished?.Invoke(ok, msg);
+        return (ok, msg);
     }
 
     /// <summary>Fixed-length key: save right away.</summary>
@@ -319,6 +416,7 @@ public sealed class Engine : IDisposable
         if (_disposed) return;
         _disposed = true;
         _tick?.Dispose(); _tapTimer?.Dispose(); _extendTimer?.Dispose();
+        try { _voice?.Dispose(); } catch { }
         _videoRec?.Dispose();
         _audioRec?.Dispose();
         foreach (var t in _tracks) t.Dispose();

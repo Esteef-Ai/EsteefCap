@@ -16,6 +16,7 @@ public partial class SettingsWindow : Window
     readonly App _app;
     readonly AppSettings _s;
     readonly List<(TextBox key, TextBox secs, FrameworkElement row)> _fixedRows = new();
+    readonly List<(string exe, TextBox fps, TextBox mbps, CheckBox never, FrameworkElement row)> _profileRows = new();
 
     public SettingsWindow(App app, AppSettings s, string status)
     {
@@ -62,6 +63,8 @@ public partial class SettingsWindow : Window
         }
         SetupKeyBox(TapKeyBox, _s.TapKey);
         SetupKeyBox(ExtendKeyBox, _s.ExtendKey);
+        SetupKeyBox(BookmarkKeyBox, _s.BookmarkKey);
+        SetupKeyBox(ShareKeyBox, _s.ShareKey);
         TapIncBox.Text = _s.TapIncrementSeconds.ToString();
         TapWindowBox.Text = _s.TapWindowMs.ToString();
         ExtendWindowBox.Text = _s.ExtendWindowSeconds.ToString();
@@ -78,8 +81,11 @@ public partial class SettingsWindow : Window
         PinnedCombo.SelectedItem = _s.PinnedExe;
         foreach (var f in new[] { 30, 60, 120, 144 }) FpsCombo.Items.Add(f);
         FpsCombo.SelectedItem = _s.Fps;
-        foreach (var e in new[] { "h264_nvenc", "hevc_nvenc", "av1_nvenc" }) EncoderCombo.Items.Add(e);
-        EncoderCombo.SelectedItem = _s.Encoder;
+        foreach (var e in Encoders.Choices) EncoderCombo.Items.Add(new ComboBoxItem { Content = Encoders.Describe(e), Tag = e });
+        EncoderCombo.SelectedItem = EncoderCombo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == _s.Encoder) ?? EncoderCombo.Items[0];
+        if (_app.Engine != null)
+            EncoderHint.Text = $"In use now: {Encoders.Describe(_app.Engine.Encoder)}. 40 Mbps suits 1440p60; about 25 for 1080p60 and 80 for 4K60.";
+        foreach (var p in _s.GameProfiles) AddProfileRow(p.Exe, p.Fps, p.BitrateMbps, p.NeverRecord);
         BitrateBox.Text = _s.BitrateMbps.ToString();
         BitrateBox.TextChanged += (_, _) => UpdateEstimate();
 
@@ -112,11 +118,94 @@ public partial class SettingsWindow : Window
         PerGameCheck.IsChecked = _s.PerGameFolders;
         UpdateEstimate();
 
+        VoiceCheck.IsChecked = _s.VoiceCommands;
+        WakeBox.Text = _s.WakeWord;
+        VoiceSecsBox.Text = _s.VoiceClipSeconds.ToString();
+        VoiceConfBox.Text = _s.VoiceConfidence.ToString();
+        string? voiceWhy = VoiceListener.Unavailable();
+        VoiceStatusText.Text = voiceWhy != null ? "Not available on this PC: " + voiceWhy
+            : _app.Engine != null && _s.VoiceCommands ? "Now: " + _app.Engine.VoiceStatus : "";
+        WakeBox.TextChanged += (_, _) => UpdatePhrases();
+        VoiceSecsBox.TextChanged += (_, _) => UpdatePhrases();
+        UpdatePhrases();
+        HighlightCheck.IsChecked = _s.HighlightSuggestions;
+
+        WebhookBox.Text = _s.DiscordWebhook;
+        DiscordMBBox.Text = _s.DiscordMaxMB.ToString();
+        DiscordMsgBox.Text = _s.DiscordMessage;
+        ClipMintBox.Text = _s.ClipMintPath;
+        string found = ClipTools.FindClipMint(_s);
+        ClipMintHint.Text = found != "" ? $"Found: {found}. \"Send to ClipMint\" in Clips opens it with your clip ready to drop in."
+                                        : "ClipMint wasn't found on this PC. If you have it, point to ClipMint.exe here; otherwise the button stays hidden.";
+
+        StartupCheck.IsChecked = _s.StartWithWindows;
+        UpdatesCheck.IsChecked = _s.CheckForUpdates;
+        var v = typeof(App).Assembly.GetName().Version;
+        VersionText.Text = $"EsteefCap {v?.ToString(3)} by Esteef.Ai. Right-click the tray icon > Check for updates to look now.";
+
         VolumeSlider.Value = _s.Volume;
         VolumeSlider.ValueChanged += (_, _) => { VolumeText.Text = $"{(int)VolumeSlider.Value}%"; Sounds.Volume = (int)VolumeSlider.Value; };
         VolumeText.Text = $"{_s.Volume}%";
         SpeakCheck.IsChecked = _s.SpeakLength;
     }
+
+    void UpdatePhrases()
+    {
+        string w = string.IsNullOrWhiteSpace(WakeBox.Text) ? "Cap" : WakeBox.Text.Trim();
+        string secs = int.TryParse(VoiceSecsBox.Text, out int s) && s > 0 ? Sounds.Spoken(s) : "the set length";
+        VoicePhrases.Text =
+            $"\"{w}, clip that\"  saves {secs}\n" +
+            $"\"{w}, clip one minute\"  (or fifteen / twenty / thirty / forty-five / ninety seconds, two / three / five / ten minutes; \"clip the last …\" works too)\n" +
+            $"\"{w}, clip and share\"  saves {secs} and posts it to Discord\n" +
+            $"\"{w}, extend that\"  makes the last clip longer\n" +
+            $"\"{w}, mark that\" / \"{w}, bookmark\"  bookmarks the moment";
+    }
+
+    void AddProfileRow(string exe, int fps, int mbps, bool never)
+    {
+        if (_profileRows.Any(r => string.Equals(r.exe, exe, StringComparison.OrdinalIgnoreCase))) return;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
+        var name = new TextBlock { Text = exe, Width = 230, TextTrimming = TextTrimming.CharacterEllipsis };
+        var f = new TextBox { Width = 50, Text = fps.ToString(), Margin = new Thickness(4, 2, 4, 2) };
+        var m = new TextBox { Width = 50, Text = mbps.ToString(), Margin = new Thickness(10, 2, 4, 2) };
+        var n = new CheckBox { Content = "Never record", IsChecked = never, Margin = new Thickness(14, 4, 14, 4) };
+        var rm = new Button { Content = "Remove" };
+        row.Children.Add(name); row.Children.Add(new TextBlock { Text = "FPS" }); row.Children.Add(f);
+        row.Children.Add(new TextBlock { Text = "Mbps", Margin = new Thickness(6, 0, 0, 0) }); row.Children.Add(m); row.Children.Add(n); row.Children.Add(rm);
+        var entry = (exe, f, m, n, (FrameworkElement)row);
+        rm.Click += (_, _) => { ProfilePanel.Children.Remove(row); _profileRows.Remove(entry); };
+        _profileRows.Add(entry);
+        ProfilePanel.Children.Add(row);
+    }
+
+    void AddProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (ProfileExeCombo.SelectedItem is string x) AddProfileRow(x, 0, 0, false);
+    }
+
+    async void TestWebhook_Click(object sender, RoutedEventArgs e)
+    {
+        string url = WebhookBox.Text.Trim();
+        if (!url.StartsWith("https://discord.com/api/webhooks/") && !url.StartsWith("https://discordapp.com/api/webhooks/"))
+        { WebhookResult.Text = "That doesn't look like a Discord webhook URL."; return; }
+        try
+        {
+            using var http = new System.Net.Http.HttpClient();
+            var body = new System.Net.Http.StringContent(System.Text.Json.JsonSerializer.Serialize(new { content = "EsteefCap is connected. Clips will be posted here." }),
+                                                         System.Text.Encoding.UTF8, "application/json");
+            var r = await http.PostAsync(url, body);
+            WebhookResult.Text = r.IsSuccessStatusCode ? "Sent. Check the channel." : $"Discord said {(int)r.StatusCode}.";
+        }
+        catch (Exception ex) { WebhookResult.Text = "Failed: " + ex.Message; }
+    }
+
+    void BrowseClipMint_Click(object sender, RoutedEventArgs e)
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { Filter = "ClipMint|ClipMint*.exe|Programs|*.exe" };
+        if (d.ShowDialog(this) == true) ClipMintBox.Text = d.FileName;
+    }
+
+    void TestMark_Click(object sender, RoutedEventArgs e) => Sounds.Mark();
 
     void UpdateTapExample()
     {
@@ -181,6 +270,9 @@ public partial class SettingsWindow : Window
                                    .Select(w => w.Exe).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
         foreach (var x in exes) RunningCombo.Items.Add(x);
         if (RunningCombo.Items.Count > 0) RunningCombo.SelectedIndex = 0;
+        ProfileExeCombo.Items.Clear();
+        foreach (var x in exes.Union(GamesList.Items.Cast<string>(), StringComparer.OrdinalIgnoreCase)) ProfileExeCombo.Items.Add(x);
+        if (ProfileExeCombo.Items.Count > 0) ProfileExeCombo.SelectedIndex = 0;
         var pinned = PinnedCombo.SelectedItem as string;
         PinnedCombo.Items.Clear();
         foreach (var x in exes) PinnedCombo.Items.Add(x);
@@ -222,13 +314,13 @@ public partial class SettingsWindow : Window
             errors.Add($"{what} must be a number from {min} to {max}."); return min;
         }
         var s = _s.Clone();
-        s.TapKey = TapKeyBox.Text; s.ExtendKey = ExtendKeyBox.Text;
+        s.TapKey = TapKeyBox.Text; s.ExtendKey = ExtendKeyBox.Text; s.BookmarkKey = BookmarkKeyBox.Text; s.ShareKey = ShareKeyBox.Text;
         s.TapIncrementSeconds = Num(TapIncBox, "Each tap adds", 1, 600);
         s.TapWindowMs = Num(TapWindowBox, "Tap window", 150, 2000);
         s.ExtendWindowSeconds = Num(ExtendWindowBox, "Extend window", 5, 600);
         s.FixedKeys = _fixedRows.Where(r => r.key.Text != "")
                                 .Select(r => new FixedKey { Key = r.key.Text, Seconds = Num(r.secs, "A fixed key's seconds", 1, 7200) }).ToList();
-        var allKeys = new[] { s.TapKey, s.ExtendKey }.Concat(s.FixedKeys.Select(f => f.Key)).Where(k => k != "").ToList();
+        var allKeys = new[] { s.TapKey, s.ExtendKey, s.BookmarkKey, s.ShareKey }.Concat(s.FixedKeys.Select(f => f.Key)).Where(k => k != "").ToList();
         foreach (var dup in allKeys.GroupBy(k => k, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             errors.Add($"{dup.Key} is used for more than one thing.");
 
@@ -238,7 +330,12 @@ public partial class SettingsWindow : Window
         s.AutoDetectFullscreen = AutoDetectCheck.IsChecked == true;
         s.Games = GamesList.Items.Cast<string>().ToList();
         s.Fps = FpsCombo.SelectedItem is int f ? f : 60;
-        s.Encoder = EncoderCombo.SelectedItem as string ?? "h264_nvenc";
+        s.Encoder = (EncoderCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
+        s.GameProfiles = _profileRows.Select(r => new GameProfile
+        {
+            Exe = r.exe, Fps = r.fps.Text.Trim() == "" ? 0 : Num(r.fps, $"{r.exe} FPS", 0, 240),
+            BitrateMbps = r.mbps.Text.Trim() == "" ? 0 : Num(r.mbps, $"{r.exe} Mbps", 0, 300), NeverRecord = r.never.IsChecked == true,
+        }).ToList();
         s.BitrateMbps = Num(BitrateBox, "Quality", 2, 300);
 
         s.GameTrack = GameTrackCheck.IsChecked == true;
@@ -259,6 +356,22 @@ public partial class SettingsWindow : Window
         s.PerGameFolders = PerGameCheck.IsChecked == true;
         s.Volume = (int)VolumeSlider.Value;
         s.SpeakLength = SpeakCheck.IsChecked == true;
+
+        s.VoiceCommands = VoiceCheck.IsChecked == true;
+        s.WakeWord = WakeBox.Text.Trim();
+        if (s.VoiceCommands && (s.WakeWord == "" || s.WakeWord.Any(c => !char.IsLetter(c) && c != ' ' && c != '\'')))
+            errors.Add("The wake word must be one or two plain words.");
+        s.VoiceClipSeconds = Num(VoiceSecsBox, "\"Clip that\" length", 5, 600);
+        s.VoiceConfidence = Num(VoiceConfBox, "How sure", 30, 99);
+        s.HighlightSuggestions = HighlightCheck.IsChecked == true;
+
+        s.DiscordWebhook = WebhookBox.Text.Trim();
+        if (s.DiscordWebhook != "" && !s.DiscordWebhook.StartsWith("https://")) errors.Add("The Discord webhook must start with https://");
+        s.DiscordMaxMB = Num(DiscordMBBox, "Upload limit", 1, 500);
+        s.DiscordMessage = DiscordMsgBox.Text;
+        s.ClipMintPath = ClipMintBox.Text.Trim();
+        s.StartWithWindows = StartupCheck.IsChecked == true;
+        s.CheckForUpdates = UpdatesCheck.IsChecked == true;
 
         if (errors.Count > 0) { FooterText.Text = string.Join(" ", errors); FooterText.Foreground = (System.Windows.Media.Brush)FindResource("Rust"); return; }
         _app.RestartEngine(s);

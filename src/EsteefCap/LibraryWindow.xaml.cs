@@ -1,0 +1,287 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace EsteefCap;
+
+public sealed class ClipRow
+{
+    public string Path { get; init; } = "";
+    public string Game { get; init; } = "";
+    public string When { get; init; } = "";
+    public string Facts { get; set; } = "";
+    public ImageSource? Thumb { get; set; }
+}
+
+/// <summary>The clip library: moments to save, saved clips with thumbnails, a player, trim, rename, copy, delete, share.</summary>
+public partial class LibraryWindow : Window
+{
+    readonly App _app;
+    readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    ClipRow? _sel;
+    double _in = -1, _out = -1;
+    bool _playing, _seeking;
+
+    Engine? E => _app.Engine;
+    AppSettings S => _app.Settings;
+    string Ffmpeg => E?.Ffmpeg ?? Engine.ResolveFfmpeg(S);
+    string Enc => E?.Encoder ?? "h264_nvenc";
+
+    public LibraryWindow(App app)
+    {
+        InitializeComponent();
+        _app = app;
+        Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(App.MakeIcon().Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        foreach (var w in new[] { "Center", "Left", "Right" }) VerticalWhere.Items.Add(w);
+        VerticalWhere.SelectedIndex = 0;
+        _tick.Tick += (_, _) => UpdateTime();
+        _tick.Start();
+        if (E != null) E.Moments.Changed += OnMomentsChanged;
+        Closed += (_, _) => { _tick.Stop(); Player.Close(); if (E != null) E.Moments.Changed -= OnMomentsChanged; };
+        RefreshShareButtons();
+        LoadMoments();
+        _ = LoadClipsAsync();
+    }
+
+    void OnMomentsChanged() => Dispatcher.BeginInvoke(LoadMoments);
+
+    void RefreshShareButtons()
+    {
+        bool hook = !string.IsNullOrWhiteSpace(S.DiscordWebhook);
+        DiscordButton.IsEnabled = hook;
+        string cm = ClipTools.FindClipMint(S);
+        ClipMintButton.Visibility = cm == "" ? Visibility.Collapsed : Visibility.Visible;
+        ShareHint.Text = (hook ? $"Discord: posts to your webhook, shrunk to fit {S.DiscordMaxMB} MB with all audio mixed into one track. "
+                               : "Discord: paste a channel webhook in Settings > Sharing to turn this on. ")
+                       + "Vertical: a 1080x1920 copy of the left, middle or right of the picture, audio mixed."
+                       + (cm == "" ? "" : " ClipMint: opens ClipMint with the clip ready to drop in.");
+    }
+
+    // ---------------- moments ----------------
+    void LoadMoments()
+    {
+        MomentsPanel.Children.Clear();
+        var list = E?.Moments.Live(E.OldestBuffered) ?? new List<Moment>();
+        if (list.Count == 0)
+        {
+            MomentsPanel.Children.Add(new TextBlock { Text = E == null ? "Recording is off." : "No moments yet.", Foreground = (Brush)FindResource("Muted") });
+            return;
+        }
+        foreach (var m in list)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            var dismiss = new Button { Content = "×", Padding = new Thickness(8, 2, 8, 2), ToolTip = "Dismiss" };
+            dismiss.Click += (_, _) => E?.Moments.Remove(m.Id);
+            DockPanel.SetDock(dismiss, Dock.Right);
+            row.Children.Add(dismiss);
+            var btns = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (int s in new[] { 15, 30, 60 })
+            {
+                var b = new Button { Content = $"{s} s", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 4, 0), ToolTip = $"Save the {s} seconds before this moment, plus 5 seconds after" };
+                b.Click += async (_, _) => await SaveMoment(m, s);
+                btns.Children.Add(b);
+            }
+            DockPanel.SetDock(btns, Dock.Right);
+            row.Children.Add(btns);
+            double ago = Math.Max(0, Clock.Now - m.Time);
+            row.Children.Add(new TextBlock
+            {
+                Text = $"{(m.Kind == "loud" ? "★ " : "⚑ ")}{m.Note}\n{m.Game} · {FormatAgo(ago)}",
+                Foreground = m.Kind == "loud" ? (Brush)FindResource("Brass") : (Brush)FindResource("Ink"),
+                FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            MomentsPanel.Children.Add(row);
+        }
+    }
+
+    static string FormatAgo(double s) => s < 60 ? $"{s:F0} s ago" : $"{s / 60:F0} min ago";
+
+    async Task SaveMoment(Moment m, int secs)
+    {
+        if (E == null) return;
+        Status("Saving the moment…");
+        var r = await E.SaveMomentAsync(m, secs);
+        if (r.Ok) { Status($"Saved {System.IO.Path.GetFileName(r.Path)}"); await LoadClipsAsync(r.Path); }
+        else Status("Could not save: " + r.Message);
+    }
+
+    // ---------------- clip list ----------------
+    void Refresh_Click(object sender, RoutedEventArgs e) { LoadMoments(); _ = LoadClipsAsync(); }
+
+    async Task LoadClipsAsync(string? select = null)
+    {
+        var files = Directory.Exists(S.ClipFolder)
+            ? Directory.EnumerateFiles(S.ClipFolder, "*.mp4", SearchOption.AllDirectories).Select(f => new FileInfo(f))
+                       .OrderByDescending(f => f.LastWriteTime).Take(300).ToList()
+            : new List<FileInfo>();
+        var rows = files.Select(f => new ClipRow
+        {
+            Path = f.FullName,
+            Game = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(f.FullName)!) is var d && !string.Equals(d, System.IO.Path.GetFileName(S.ClipFolder.TrimEnd('\\')), StringComparison.OrdinalIgnoreCase)
+                   ? d! : System.IO.Path.GetFileNameWithoutExtension(f.Name),
+            When = $"{f.LastWriteTime:ddd d MMM, HH:mm} · {System.IO.Path.GetFileNameWithoutExtension(f.Name).Split('_').Last()}",
+            Facts = $"{f.Length / 1e6:F0} MB{(f.Name.Contains("_vertical") ? " · vertical" : f.Name.Contains("_trim") ? " · trimmed" : "")}",
+        }).ToList();
+        ClipList.ItemsSource = rows;
+        if (select != null) ClipList.SelectedItem = rows.FirstOrDefault(r => string.Equals(r.Path, select, StringComparison.OrdinalIgnoreCase));
+        // Thumbnails in the background (first time per file takes a moment; then cached).
+        string ff = Ffmpeg;
+        foreach (var r in rows)
+        {
+            string jpg = await Task.Run(() => ClipTools.Thumbnail(ff, r.Path));
+            if (jpg == "") continue;
+            var bmp = new BitmapImage();
+            bmp.BeginInit(); bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.UriSource = new Uri(jpg); bmp.DecodePixelWidth = 256; bmp.EndInit(); bmp.Freeze();
+            r.Thumb = bmp;
+            ClipList.Items.Refresh();
+            if (_sel != null && ClipList.SelectedItem == null) ClipList.SelectedItem = rows.FirstOrDefault(x => x.Path == _sel.Path);
+        }
+    }
+
+    void ClipList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ClipList.SelectedItem is not ClipRow r || r == _sel) return;
+        _sel = r; _in = -1; _out = -1; UpdateTrim();
+        TitleText.Text = System.IO.Path.GetFileName(r.Path);
+        NameBox.Text = System.IO.Path.GetFileNameWithoutExtension(r.Path);
+        Tools.IsEnabled = true;
+        Player.Stop(); _playing = false; PlayButton.Content = "Play";
+        Player.Source = new Uri(r.Path);
+        Player.Play(); Player.Pause();            // load the first frame
+        Status("");
+    }
+
+    // ---------------- player ----------------
+    void Player_MediaOpened(object sender, RoutedEventArgs e)
+    {
+        Seek.Maximum = Player.NaturalDuration.HasTimeSpan ? Player.NaturalDuration.TimeSpan.TotalSeconds : 1;
+        UpdateTime();
+    }
+    void Player_MediaEnded(object sender, RoutedEventArgs e) { _playing = false; PlayButton.Content = "Play"; Player.Pause(); }
+    void Play_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel == null) return;
+        if (_playing) { Player.Pause(); PlayButton.Content = "Play"; } else { Player.Play(); PlayButton.Content = "Pause"; }
+        _playing = !_playing;
+    }
+    void Seek_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_seeking) return;
+        Player.Position = TimeSpan.FromSeconds(Seek.Value);
+    }
+    void UpdateTime()
+    {
+        if (_sel == null) return;
+        _seeking = true; Seek.Value = Player.Position.TotalSeconds; _seeking = false;
+        TimeText.Text = $"{Player.Position:m\\:ss\\.f} / {TimeSpan.FromSeconds(Seek.Maximum):m\\:ss}";
+    }
+
+    // ---------------- tools ----------------
+    void SetIn_Click(object sender, RoutedEventArgs e) { _in = Player.Position.TotalSeconds; if (_out >= 0 && _out <= _in) _out = -1; UpdateTrim(); }
+    void SetOut_Click(object sender, RoutedEventArgs e) { _out = Player.Position.TotalSeconds; if (_in >= 0 && _in >= _out) _in = -1; UpdateTrim(); }
+    void UpdateTrim() => TrimText.Text = $"{(_in < 0 ? "start" : $"{_in:F1} s")} → {(_out < 0 ? "end" : $"{_out:F1} s")}";
+
+    async void Trim_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel == null) return;
+        double from = Math.Max(0, _in), to = _out < 0 ? Seek.Maximum : _out;
+        if (to - from < 1) { Status("Pick a start and an end at least a second apart."); return; }
+        Status("Trimming…");
+        string ff = Ffmpeg, src = _sel.Path;
+        var (ok, path, msg) = await Task.Run(() => ClipTools.Trim(ff, src, from, to));
+        if (ok) { Status($"Saved {System.IO.Path.GetFileName(path)}"); await LoadClipsAsync(path); } else Status("Trim failed: " + msg);
+    }
+
+    void Rename_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel == null) return;
+        string name = NameBox.Text.Trim();
+        foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
+        if (name == "") return;
+        string dest = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_sel.Path)!, name + ".mp4");
+        if (File.Exists(dest)) { Status("A clip with that name already exists."); return; }
+        Player.Close(); Player.Source = null;
+        try { File.Move(_sel.Path, dest); _sel = null; Status("Renamed."); _ = LoadClipsAsync(dest); }
+        catch (Exception ex) { Status("Could not rename: " + ex.Message); }
+    }
+
+    void Copy_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel == null) return;
+        ClipTools.CopyToClipboard(_sel.Path);
+        Status("Copied. Paste it into Discord, a chat or a folder with Ctrl+V.");
+    }
+
+    void Show_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel != null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{_sel.Path}\"") { UseShellExecute = true });
+    }
+
+    void Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel == null) return;
+        string p = _sel.Path;
+        Player.Close(); Player.Source = null; _sel = null; Tools.IsEnabled = false; TitleText.Text = "Pick a clip";
+        if (ClipTools.ToRecycleBin(p)) Status($"Moved {System.IO.Path.GetFileName(p)} to the Recycle Bin.");
+        else Status("Could not delete it (is it open somewhere?).");
+        _ = LoadClipsAsync();
+    }
+
+    async void Vertical_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel == null) return;
+        string where = ((string)VerticalWhere.SelectedItem).ToLowerInvariant();
+        Status("Making a vertical copy… (this re-encodes, it takes a little while)");
+        string ff = Ffmpeg, enc = Enc, src = _sel.Path;
+        var (ok, path, msg) = await Task.Run(() => ClipTools.MakeVertical(ff, enc, src, where));
+        if (ok) { Status($"Saved {System.IO.Path.GetFileName(path)}"); await LoadClipsAsync(path); } else Status("Vertical failed: " + msg);
+    }
+
+    void ClipMint_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel == null) return;
+        string cm = ClipTools.FindClipMint(S);
+        if (cm == "") { Status("ClipMint wasn't found. Set its location in Settings > Sharing."); return; }
+        Player.Pause(); _playing = false; PlayButton.Content = "Play";
+        Status(ClipTools.SendToClipMint(cm, _sel.Path));
+    }
+
+    async void Discord_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sel == null || E == null) return;
+        DiscordButton.IsEnabled = false;
+        Status("Sharing to Discord… (making a copy that fits, then uploading)");
+        var info = await Task.Run(() => ClipTools.Probe(Ffmpeg, _sel.Path));
+        var (ok, msg) = await E.ShareAsync(_sel.Path, _sel.Game, info.Seconds);
+        Status(ok ? "Posted to Discord." : "Discord share failed: " + msg);
+        DiscordButton.IsEnabled = true;
+    }
+
+    void Status(string s) => StatusText.Text = s;
+
+    /// <summary>Renders the window to a PNG after the clip list and thumbnails load (a visual check without a person).</summary>
+    public static async Task RenderAsync(App app, string png)
+    {
+        var w = new LibraryWindow(app) { ShowActivated = false, Left = -4000, Top = 0 };
+        w.Show();
+        await Task.Delay(6000);
+        if (w.ClipList.Items.Count > 0) w.ClipList.SelectedIndex = 0;
+        await Task.Delay(2500);
+        w.UpdateLayout();
+        var root = (FrameworkElement)w.Content;
+        var bmp = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(root);
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+        using (var f = File.Create(png)) enc.Save(f);
+        w.Close();
+        app.Shutdown();
+    }
+}

@@ -130,7 +130,7 @@ public sealed class ChunkRecorder : IDisposable
 
     // ---- argument builders ----
 
-    public static List<string> VideoArgs(AppSettings s, IntPtr hwnd)
+    public static List<string> VideoArgs(AppSettings s, IntPtr hwnd, string encoder, int fps, int mbps)
     {
         // Video follows the WALL clock (W = when ffmpeg pulled the frame), like the audio and the hotkeys.
         // C = previous stamp + Windows' capture spacing, run 0.1% fast so it keeps creeping up to W and re-touches
@@ -144,15 +144,19 @@ public sealed class ChunkRecorder : IDisposable
         string stamp = s.TestLegacyVideoClock
             ? $"setpts='if(isnan(PREV_OUTPTS),{w},min({w},PREV_OUTPTS+{spacing}))'"          // 0.1.1 behaviour
             : $"setpts='if(isnan(PREV_OUTPTS),{w},if(gt({w}-{c},2/TB),{w},min({w},{c})))'";
-        string src = $"gfxcapture=hwnd={hwnd.ToInt64()}:max_framerate={s.Fps}:capture_cursor=0:width=-2:height=-2,{stamp}[v]";
-        return new List<string>
+        // NVENC takes the captured GPU frames directly; other encoders get them through system memory.
+        // Media Foundation gets NV12, its native input, so it doesn't convert per frame itself.
+        string toCpu = Encoders.TakesGpuFrames(encoder) ? ""
+                     : encoder == "h264_mf" ? ",hwdownload,format=bgra,format=nv12" : ",hwdownload,format=bgra";
+        string src = $"gfxcapture=hwnd={hwnd.ToInt64()}:max_framerate={fps}:capture_cursor=0:width=-2:height=-2,{stamp}{toCpu}[v]";
+        var a = new List<string>
         {
             "-hide_banner", "-loglevel", "warning", "-nostats", "-y", "-copyts",
             "-filter_complex", src, "-map", "[v]",
-            "-c:v", s.Encoder, "-preset", "p4", "-rc", "vbr", "-b:v", $"{s.BitrateMbps}M",
-            "-g", s.Fps.ToString(), "-forced-idr", "1", "-force_key_frames", "expr:gte(t,n_forced*1)",
-            "-f", "segment", "-segment_time", "1", "-segment_format", "mpegts", "-reset_timestamps", "0",
         };
+        a.AddRange(Encoders.LiveArgs(encoder, fps, mbps));
+        a.AddRange(new[] { "-f", "segment", "-segment_time", "1", "-segment_format", "mpegts", "-reset_timestamps", "0" });
+        return a;
     }
 
     public static List<string> AudioArgs(IReadOnlyList<AudioTrack> tracks)

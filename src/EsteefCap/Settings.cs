@@ -11,6 +11,15 @@ public sealed class FixedKey
     public int Seconds { get; set; }
 }
 
+/// <summary>Per-game overrides. 0 means "use the main setting".</summary>
+public sealed class GameProfile
+{
+    public string Exe { get; set; } = "";
+    public int Fps { get; set; }
+    public int BitrateMbps { get; set; }
+    public bool NeverRecord { get; set; }
+}
+
 /// <summary>Everything the admin panel edits. Stored as JSON in the data folder.</summary>
 public sealed class AppSettings
 {
@@ -20,8 +29,9 @@ public sealed class AppSettings
     public List<string> Games { get; set; } = new();             // exe names that count as games
     public bool AutoDetectFullscreen { get; set; } = true;       // a window covering its whole monitor counts as a game
     public int Fps { get; set; } = 60;
-    public string Encoder { get; set; } = "h264_nvenc";          // h264_nvenc | hevc_nvenc | av1_nvenc
+    public string Encoder { get; set; } = "auto";                 // auto | h264_nvenc | hevc_nvenc | av1_nvenc | h264_amf | ... (see Encoders)
     public int BitrateMbps { get; set; } = 40;
+    public List<GameProfile> GameProfiles { get; set; } = new();  // per-game quality / never record
     public string FfmpegPath { get; set; } = "";                  // empty = ffmpeg\ffmpeg.exe next to the app, then PATH
 
     // Buffer and output
@@ -49,6 +59,27 @@ public sealed class AppSettings
     public int TapWindowMs { get; set; } = 400;
     public string ExtendKey { get; set; } = "Ctrl+F12";
     public int ExtendWindowSeconds { get; set; } = 30;
+    public string BookmarkKey { get; set; } = "Ctrl+F8";
+    public string ShareKey { get; set; } = "";                    // save the default length and post it to Discord
+
+    // Voice commands ("Cap, clip that"), heard on the mic only, recognised offline by Windows
+    public bool VoiceCommands { get; set; } = false;
+    public string WakeWord { get; set; } = "Cap";
+    public int VoiceClipSeconds { get; set; } = 30;               // "clip that" and "clip and share"
+    public int VoiceConfidence { get; set; } = 70;                // percent
+
+    // Moments
+    public bool HighlightSuggestions { get; set; } = true;        // loud moments on mic / voice chat become suggestions
+
+    // Sharing
+    public string DiscordWebhook { get; set; } = "";              // secret: never logged, removed from the logs zip
+    public int DiscordMaxMB { get; set; } = 10;
+    public string DiscordMessage { get; set; } = "{game} ({seconds} s)";
+    public string ClipMintPath { get; set; } = "";                // empty = look for ClipMint.exe in the usual places
+
+    // App
+    public bool CheckForUpdates { get; set; } = true;
+    public bool StartWithWindows { get; set; } = false;
 
     // Test hooks (never saved): skew the video's capture clock to simulate long-session clock drift fast.
     [System.Text.Json.Serialization.JsonIgnore] public double TestVideoSkewPpm { get; set; }

@@ -11,7 +11,8 @@ START
      The first start opens the settings window.
 
 NEEDS
-  Windows 10 (2004 or newer) or Windows 11, and an NVIDIA graphics card.
+  Windows 10 (2004 or newer) or Windows 11. NVIDIA is the tested path;
+  AMD and Intel cards work too but are new and less tested.
   Nothing else to install: .NET and ffmpeg are included.
 
 KEYS (change them in the settings)
@@ -19,8 +20,13 @@ KEYS (change them in the settings)
   Ctrl+F10  last 60 seconds
   Ctrl+F11  last 5 minutes
   Ctrl+F12  within 30 s after a save: make that clip 15 s longer, backwards
+  Ctrl+F8   bookmark the moment (save it later)
 
   Clips go to Videos\EsteefCap\<game>.
+  Double-click the tray icon for Clips and moments: play, trim, share to Discord,
+  vertical 9:16, bookmarks and suggested loud moments.
+  Voice commands ("Cap, clip that") are off by default: Settings > Voice.
+  Updates: right-click the tray icon > Check for updates.
 
 PROBLEMS?
   Right-click the tray icon > Logs > "Save logs to Desktop".

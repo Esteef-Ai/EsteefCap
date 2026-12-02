@@ -84,7 +84,8 @@ public sealed class AudioTrack : IDisposable
                 _written += n;
             }
             try { _pipe!.Write(outBuf, 0, n * Ch * 4); }
-            catch (IOException) { if (!_stop) Log.Write($"audio {Name}: ffmpeg closed the pipe"); return; }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
+            { if (!_stop) Log.Write($"audio {Name}: ffmpeg closed the pipe"); return; }
         }
     }
 
@@ -112,8 +113,29 @@ public sealed class AudioTrack : IDisposable
                 long p = ((idx + f) % RingFrames) * Ch;
                 for (int c = 0; c < Ch; c++) _ring[p + c] = silent ? 0f : src[f * Ch + c];
             }
+            // Loudness per 100 ms, stamped on the track's own timeline (seconds since T0), for highlight detection.
+            if (Level != null)
+            {
+                for (int f = 0; f < frames; f++)
+                {
+                    double v = 0;
+                    if (!silent) for (int c = 0; c < Ch; c++) { double x = src[f * Ch + c]; v += x * x; }
+                    _levelSum += v / Ch; _levelN++;
+                    if (_levelN >= Rate / 10)
+                    {
+                        double db = 10 * Math.Log10(_levelSum / _levelN + 1e-12);
+                        double t = (idx + f) / (double)Rate;
+                        _levelSum = 0; _levelN = 0;
+                        try { Level(t, db); } catch { }
+                    }
+                }
+            }
         }
     }
+
+    /// <summary>(seconds since T0, loudness in dBFS) every 100 ms of captured audio.</summary>
+    public event Action<double, double>? Level;
+    double _levelSum; int _levelN;
 
     public Task SetProcessAsync(int pid, string label) =>
         SwapAsync(pid == 0 ? null : new WasapiRecorderBuilder().WithProcessLoopback((uint)pid, ProcessLoopbackMode.IncludeTargetProcessTree), pid == 0 ? "none" : label);

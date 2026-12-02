@@ -60,6 +60,50 @@
                             <TextBlock Grid.Row="1" Text="Works for (seconds after a save)"/>
                             <TextBox x:Name="ExtendWindowBox" Grid.Row="1" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
                         </Grid>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Bookmark key"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Marks the moment without saving anything. Pick it later in Clips and moments (double-click the tray icon), while it's still in the buffer."/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Key"/>
+                            <TextBox x:Name="BookmarkKeyBox" Grid.Column="1" Width="200" HorizontalAlignment="Left" Tag="key"/>
+                        </Grid>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Clip and share key"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Saves the voice-command length (Voice tab) and posts it to your Discord channel (Sharing tab). Empty = off."/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Key"/>
+                            <TextBox x:Name="ShareKeyBox" Grid.Column="1" Width="200" HorizontalAlignment="Left" Tag="key"/>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ================= VOICE ================= -->
+            <TabItem Header="Voice">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,10,10">
+                        <TextBlock Style="{StaticResource Head}" Text="Voice commands"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Say the wake word first, e.g. &quot;Cap, clip that&quot;. EsteefCap listens to your microphone only (never voice chat, so a friend can't trigger it), recognises speech on this PC with Windows' own recogniser (nothing is sent anywhere), and only knows the phrases below. The clip ends when you STARTED speaking."/>
+                        <CheckBox x:Name="VoiceCheck" Content="Turn on voice commands"/>
+                        <TextBlock x:Name="VoiceStatusText" Style="{StaticResource Hint}"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="Wake word"/>
+                            <TextBox x:Name="WakeBox" Grid.Column="1" Width="160" HorizontalAlignment="Left"/>
+                            <TextBlock Grid.Row="1" Text="&quot;Clip that&quot; saves (seconds)"/>
+                            <TextBox x:Name="VoiceSecsBox" Grid.Row="1" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
+                            <TextBlock Grid.Row="2" Text="How sure it must be (%)"/>
+                            <TextBox x:Name="VoiceConfBox" Grid.Row="2" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
+                        </Grid>
+                        <TextBlock x:Name="VoicePhrases" Style="{StaticResource Hint}" Margin="0,8,0,8"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Short, distinct wake words work best (Cap, Clipper, Replay). Raise &quot;how sure&quot; if it triggers by itself; lower it if it misses you. It uses the same microphone as the Audio tab."/>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Highlight suggestions"/>
+                        <CheckBox x:Name="HighlightCheck" Content="Suggest loud moments (laughing, shouting) on my mic and in voice chat"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Suggestions show up in Clips and moments, ready to save. Nothing is saved by itself."/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -93,12 +137,20 @@
                             <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                             <TextBlock Text="Frames per second"/>
                             <ComboBox x:Name="FpsCombo" Grid.Column="1" Width="120" HorizontalAlignment="Left"/>
-                            <TextBlock Grid.Row="1" Text="Encoder (NVIDIA)"/>
-                            <ComboBox x:Name="EncoderCombo" Grid.Row="1" Grid.Column="1" Width="260" HorizontalAlignment="Left"/>
+                            <TextBlock Grid.Row="1" Text="Encoder"/>
+                            <ComboBox x:Name="EncoderCombo" Grid.Row="1" Grid.Column="1" Width="330" HorizontalAlignment="Left"/>
                             <TextBlock Grid.Row="2" Text="Quality (Mbps)"/>
                             <TextBox x:Name="BitrateBox" Grid.Row="2" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
                         </Grid>
-                        <TextBlock Style="{StaticResource Hint}" Text="40 Mbps suits 1440p60. Use about 25 for 1080p60 and 80 for 4K60. AV1 needs an RTX 40 card or newer."/>
+                        <TextBlock x:Name="EncoderHint" Style="{StaticResource Hint}" Text="40 Mbps suits 1440p60. Use about 25 for 1080p60 and 80 for 4K60."/>
+
+                        <TextBlock Style="{StaticResource Head}" Text="Per-game settings"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Override frames per second or quality for one game, or never record it. 0 = use the settings above."/>
+                        <StackPanel x:Name="ProfilePanel"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <ComboBox x:Name="ProfileExeCombo" Width="260" Margin="0,2,8,2"/>
+                            <Button Content="Add game" Click="AddProfile_Click"/>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -154,8 +206,40 @@
                 </ScrollViewer>
             </TabItem>
 
+            <!-- ================= SHARING ================= -->
+            <TabItem Header="Sharing">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,10,10">
+                        <TextBlock Style="{StaticResource Head}" Text="Discord"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Paste a channel webhook: in Discord, Edit Channel > Integrations > Webhooks > New Webhook > Copy Webhook URL. Treat it like a password: anyone with it can post to that channel. EsteefCap never writes it to the log and removes it from the logs zip."/>
+                        <TextBlock Text="Webhook URL"/>
+                        <TextBox x:Name="WebhookBox"/>
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="Upload limit (MB)"/>
+                            <TextBox x:Name="DiscordMBBox" Grid.Column="1" Width="80" HorizontalAlignment="Left"/>
+                            <TextBlock Grid.Row="1" Text="Message"/>
+                            <TextBox x:Name="DiscordMsgBox" Grid.Row="1" Grid.Column="1"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource Hint}" Text="Discord's limit is 10 MB without Nitro (50 / 500 MB with). Longer clips are shrunk to fit; all audio is mixed into one track, since Discord only plays the first. {game} and {seconds} fill in."/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Send a test message" Click="TestWebhook_Click"/>
+                            <TextBlock x:Name="WebhookResult" Foreground="{StaticResource Muted}" Margin="6,0,0,0"/>
+                        </StackPanel>
+
+                        <TextBlock Style="{StaticResource Head}" Text="ClipMint"/>
+                        <TextBlock x:Name="ClipMintHint" Style="{StaticResource Hint}"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Browse…" Click="BrowseClipMint_Click" Margin="8,2,0,2"/>
+                            <TextBox x:Name="ClipMintBox"/>
+                        </DockPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- ================= FEEDBACK ================= -->
-            <TabItem Header="Sounds">
+            <TabItem Header="Sounds &amp; app">
                 <StackPanel Margin="0,0,10,10">
                     <TextBlock Style="{StaticResource Head}" Text="Sounds"/>
                     <TextBlock Style="{StaticResource Hint}" Text="EsteefCap never draws over your game (some anticheat flags overlays). A tick means a key press counted, a chime means the clip is saved, three beeps mean the buffer limit, a low tone means it could not save."/>
@@ -170,7 +254,13 @@
                         <Button Content="Saved" Click="TestSaved_Click"/>
                         <Button Content="Limit" Click="TestMaxed_Click"/>
                         <Button Content="Error" Click="TestError_Click"/>
+                        <Button Content="Bookmark" Click="TestMark_Click"/>
                     </StackPanel>
+
+                    <TextBlock Style="{StaticResource Head}" Text="App"/>
+                    <CheckBox x:Name="StartupCheck" Content="Start EsteefCap with Windows"/>
+                    <CheckBox x:Name="UpdatesCheck" Content="Tell me when a new version is out (checks GitHub every 6 hours)"/>
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Hint}"/>
                 </StackPanel>
             </TabItem>
         </TabControl>
